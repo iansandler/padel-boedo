@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/ping", "schedule": "0 12 * * 1" },
+    { "path": "/api/ping", "schedule": "0 12 * * 4" }
+  ]
+}

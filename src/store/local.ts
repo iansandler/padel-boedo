@@ -1,0 +1,192 @@
+import {
+  newId,
+  type AbonoMonth,
+  type LedgerEntry,
+  type Match,
+  type PadelEvent,
+  type Player,
+  type Signup,
+} from '../lib/types'
+import type { GroupData, GroupInfo, Store } from './store'
+
+const KEY = 'padel-parejo-data-v3'
+const LOCAL_USER_ID = 'local-user'
+
+type RawVote = { eventId: string; playerId: string; voter: string; score: number }
+type Blob = { group: GroupInfo | null; data: GroupData; rawVotes?: RawVote[] }
+
+function emptyData(): GroupData {
+  return { players: [], matches: [], events: [], signups: [], abonoMonths: [], ledger: [], voteSummary: [] }
+}
+
+function read(): Blob {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) {
+      const blob = JSON.parse(raw) as Blob
+      if (blob.group && !blob.group.role) blob.group.role = 'admin'
+      blob.data = { ...emptyData(), ...blob.data }
+      // normalizar campos nuevos
+      blob.data.events = blob.data.events.map((e) => ({ ...e, pairs: e.pairs ?? [], preassigned: e.preassigned ?? [] }))
+      blob.data.abonoMonths = blob.data.abonoMonths.map((m) => ({ ...m, pairs: m.pairs ?? [] }))
+      return blob
+    }
+  } catch {
+    // datos corruptos: se arranca vacío antes que romper la app
+  }
+  return { group: null, data: emptyData() }
+}
+
+function write(blob: Blob) {
+  localStorage.setItem(KEY, JSON.stringify(blob))
+}
+
+export class LocalStore implements Store {
+  readonly mode = 'local' as const
+
+  async listGroups() {
+    const { group } = read()
+    return group ? [group] : []
+  }
+
+  async listClaimable() {
+    return read()
+      .data.players.filter((p) => p.active)
+      .map((p) => ({ id: p.id, name: p.name, hasEmail: Boolean(p.email) }))
+  }
+
+  async registerMember(name: string | null, claimPlayerId: string | null, email: string) {
+    const blob = read()
+    const clean = email.trim().toLowerCase()
+    if (!clean.includes('@')) throw new Error('email_invalido')
+    if (!blob.group) {
+      blob.group = { id: 'local-group', name: 'Pádel Boedo', role: 'admin', abonoWeekday: 4, abonoCupos: 4 }
+    }
+    if (claimPlayerId) {
+      const p = blob.data.players.find((x) => x.id === claimPlayerId)
+      if (!p) throw new Error('jugador_invalido')
+      if (p.email && p.email.toLowerCase() !== clean) throw new Error('email_incorrecto')
+      p.claimedBy = LOCAL_USER_ID
+      p.email = clean
+    } else if (name && !blob.data.players.some((p) => p.claimedBy === LOCAL_USER_ID)) {
+      blob.data.players.push({
+        id: newId(),
+        name: name.trim(),
+        active: true,
+        createdAt: new Date().toISOString(),
+        claimedBy: LOCAL_USER_ID,
+        email: clean,
+      })
+    }
+    write(blob)
+  }
+
+  async setAbonoConfig(_groupId: string, weekday: number | null, cupos: number) {
+    const blob = read()
+    if (blob.group) {
+      blob.group.abonoWeekday = weekday
+      blob.group.abonoCupos = cupos
+    }
+    write(blob)
+  }
+
+  async load(_groupId: string) {
+    const blob = read()
+    // resumen de votos (promedios), como hace el servidor
+    const groups = new Map<string, number[]>()
+    for (const v of blob.rawVotes ?? []) {
+      const key = `${v.eventId}|${v.playerId}`
+      groups.set(key, [...(groups.get(key) ?? []), v.score])
+    }
+    blob.data.voteSummary = [...groups.entries()].map(([key, scores]) => {
+      const [eventId, playerId] = key.split('|')
+      return {
+        eventId,
+        playerId,
+        avg: Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10,
+        votes: scores.length,
+      }
+    })
+    return blob.data
+  }
+
+  async castNightVote(eventId: string, targetPlayerId: string, score: number) {
+    const blob = read()
+    const me = blob.data.players.find((p) => p.claimedBy === LOCAL_USER_ID)
+    if (me?.id === targetPlayerId) throw new Error('auto_voto')
+    blob.rawVotes = (blob.rawVotes ?? []).filter(
+      (v) => !(v.eventId === eventId && v.playerId === targetPlayerId && v.voter === LOCAL_USER_ID),
+    )
+    blob.rawVotes.push({ eventId, playerId: targetPlayerId, voter: LOCAL_USER_ID, score })
+    write(blob)
+  }
+
+  async myNightVotes(eventId: string) {
+    return (read().rawVotes ?? [])
+      .filter((v) => v.eventId === eventId && v.voter === LOCAL_USER_ID)
+      .map((v) => ({ playerId: v.playerId, score: v.score }))
+  }
+
+  private mutate(fn: (d: GroupData) => void) {
+    const blob = read()
+    fn(blob.data)
+    write(blob)
+  }
+
+  private upsert<T extends { id: string }>(list: T[], item: T) {
+    const i = list.findIndex((x) => x.id === item.id)
+    if (i >= 0) list[i] = item
+    else list.push(item)
+  }
+
+  async savePlayer(p: Player) {
+    this.mutate((d) => this.upsert(d.players, p))
+  }
+
+  async saveMatch(m: Match) {
+    this.mutate((d) => this.upsert(d.matches, m))
+  }
+
+  async deleteMatch(id: string) {
+    this.mutate((d) => {
+      d.matches = d.matches.filter((x) => x.id !== id)
+    })
+  }
+
+  async saveEvent(e: PadelEvent) {
+    this.mutate((d) => {
+      // misma unicidad que la DB: un evento por (kind, date)
+      const clash = d.events.find((x) => x.id !== e.id && x.kind === e.kind && x.date === e.date)
+      if (clash) throw new Error('duplicate key: events (group_id, date, kind)')
+      this.upsert(d.events, e)
+    })
+  }
+
+  async saveSignup(s: Signup) {
+    this.mutate((d) => this.upsert(d.signups, s))
+  }
+
+  async saveAbonoMonth(m: AbonoMonth) {
+    this.mutate((d) => {
+      const i = d.abonoMonths.findIndex((x) => x.month === m.month)
+      if (i >= 0) d.abonoMonths[i] = m
+      else d.abonoMonths.push(m)
+    })
+  }
+
+  async addLedger(entries: LedgerEntry[]) {
+    this.mutate((d) => d.ledger.push(...entries))
+  }
+
+  async deleteLedger(id: string) {
+    this.mutate((d) => {
+      d.ledger = d.ledger.filter((x) => x.id !== id)
+    })
+  }
+
+  async deleteLedgerByEvent(eventId: string) {
+    this.mutate((d) => {
+      d.ledger = d.ledger.filter((x) => x.eventId !== eventId || x.type !== 'consumo')
+    })
+  }
+}
