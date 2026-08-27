@@ -69,6 +69,14 @@ describe('helpers de semana', () => {
     expect(dayTierOf('2026-08-31T10:00:00', J1)).toBe(0) // lunes
     expect(dayTierOf('2026-09-01T10:00:00', J1)).toBe(1) // martes
   })
+
+  it('el día de confirmación se mide en hora ARGENTINA, no UTC', () => {
+    // miércoles 2/9 a las 23:30 de Argentina = jueves 3/9 02:30 UTC.
+    // Debe contar como MIÉRCOLES (tier 2), no jueves.
+    expect(dayTierOf('2026-09-03T02:30:00Z', J1)).toBe(2)
+    // lunes 31/8 a las 22:00 ART = martes 1/9 01:00 UTC → cuenta como LUNES
+    expect(dayTierOf('2026-09-01T01:00:00Z', J1)).toBe(0)
+  })
 })
 
 describe('prioridades v2 (reglas del grupo)', () => {

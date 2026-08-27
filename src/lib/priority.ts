@@ -43,6 +43,16 @@ export type PriorityScore = {
 const DAY_MS = 24 * 60 * 60 * 1000
 const DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 
+// El grupo vive en Argentina (UTC-3): los timestamps se guardan en UTC, pero
+// "qué día confirmaste/te bajaste" se decide SIEMPRE en hora argentina.
+// (Sin esto, confirmar un miércoles a las 21:01 figura como "jueves".)
+const TZ = 'America/Argentina/Buenos_Aires'
+
+export function argDate(isoTimestamp: string): string {
+  // en-CA formatea YYYY-MM-DD
+  return new Date(isoTimestamp).toLocaleDateString('en-CA', { timeZone: TZ })
+}
+
 function atNoon(date: string): Date {
   return new Date(date + 'T12:00:00')
 }
@@ -60,7 +70,7 @@ function dayDiff(later: string, earlier: string): number {
 }
 
 export function dayTierOf(signupCreatedAt: string, eventDate: string): number {
-  const confirmDate = signupCreatedAt.slice(0, 10)
+  const confirmDate = argDate(signupCreatedAt)
   return Math.max(0, dayDiff(confirmDate, mondayOf(eventDate)))
 }
 
@@ -113,7 +123,7 @@ export function computePriorities(input: PriorityInput): Record<string, Priority
       if (!s) continue
       const weeksAgo = dayDiff(target.date, h.event.date) / 7
       if (s.status === 'baja' && s.cancelledAt) {
-        const sameDay = s.cancelledAt.slice(0, 10) === h.event.date
+        const sameDay = argDate(s.cancelledAt) === h.event.date
         const base = sameDay ? PENALTY.bajaMismoDia : PENALTY.bajaTrasConfirmar
         cancelPenalty += base * Math.max(0, 1 - weeksAgo / PENALTY.bajaDecaySemanas)
       }
