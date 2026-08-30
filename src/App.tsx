@@ -22,7 +22,7 @@ const PUBLIC_PATHS = ['/privacidad', '/puntos', '/prioridad']
 
 function Shell() {
   const { ready, hasSession, authError } = useAuth()
-  const { group, groupsLoading, needsRegistration, error } = useData()
+  const { group, groupsLoading, needsRegistration, needsPlayerLink, error } = useData()
   const location = useLocation()
   const isPublic = PUBLIC_PATHS.includes(location.pathname)
 
@@ -71,7 +71,9 @@ function Shell() {
     )
   }
 
-  if (needsRegistration && !isPublic) {
+  // sin registrar, o con la sesión desvinculada de su jugador (entró desde
+  // otro dispositivo): en ambos casos, "¿Quién sos?"
+  if ((needsRegistration || needsPlayerLink) && !isPublic) {
     return <AccesoPage />
   }
 

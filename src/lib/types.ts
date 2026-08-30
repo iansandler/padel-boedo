@@ -7,7 +7,8 @@ export type Player = {
   name: string
   active: boolean
   createdAt: string // ISO
-  claimedBy?: string // user id del integrante que ES este jugador (invitados: sin claim)
+  claimedBy?: string // (legacy) última sesión que reclamó este jugador
+  claimedUsers?: string[] // todas las sesiones de esta persona (celular, PC, app instalada)
   email?: string // dueño de la cuenta: reclamar este jugador exige conocerlo
 }
 

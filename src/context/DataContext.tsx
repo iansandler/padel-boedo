@@ -52,6 +52,8 @@ type DataContextValue = {
   group: GroupInfo | null
   groupsLoading: boolean
   needsRegistration: boolean
+  /** es miembro pero su sesión perdió el vínculo con su jugador: hay que re-vincular */
+  needsPlayerLink: boolean
   listClaimable: () => Promise<{ id: string; name: string; hasEmail: boolean }[]>
   registerMember: (name: string | null, claimPlayerId: string | null, email: string) => Promise<void>
   configureAbono: (weekday: number | null, cupos: number) => Promise<void>
@@ -180,10 +182,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [data.players, data.matches],
   )
 
-  const myPlayerId = useMemo(
-    () => data.players.find((p) => p.claimedBy && p.claimedBy === userId)?.id ?? null,
-    [data.players, userId],
-  )
+  // Mi jugador: soporta que la MISMA persona entre desde varios dispositivos
+  // (claimedUsers, schema v8). claimedBy queda como respaldo si el SQL nuevo
+  // todavía no se aplicó.
+  const myPlayerId = useMemo(() => {
+    if (!userId) return null
+    const byList = data.players.find((p) => p.claimedUsers?.includes(userId))
+    if (byList) return byList.id
+    return data.players.find((p) => p.claimedBy && p.claimedBy === userId)?.id ?? null
+  }, [data.players, userId])
 
   const listClaimable = useCallback(() => store.listClaimable(), [])
 
@@ -410,6 +417,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     group,
     groupsLoading,
     needsRegistration: hasSession && !groupsLoading && group === null,
+    needsPlayerLink: hasSession && !groupsLoading && group !== null && !loading && myPlayerId === null,
     listClaimable,
     registerMember,
     configureAbono,

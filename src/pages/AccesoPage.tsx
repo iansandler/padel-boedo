@@ -6,7 +6,7 @@ import { GUIA_VISTA_KEY } from './GuiaPage'
 // Puerta de entrada: sin contraseñas ni códigos. Tu EMAIL es el dueño de tu
 // cuenta: reclamar tu jugador desde otro dispositivo exige conocerlo.
 export function AccesoPage() {
-  const { listClaimable, registerMember } = useData()
+  const { listClaimable, registerMember, needsPlayerLink } = useData()
   const navigate = useNavigate()
   const [claimable, setClaimable] = useState<{ id: string; name: string; hasEmail: boolean }[] | null>(null)
   const [claiming, setClaiming] = useState<{ id: string; name: string; hasEmail: boolean } | null>(null)
@@ -56,6 +56,13 @@ export function AccesoPage() {
           El abono del jueves, organizado.
         </p>
       </div>
+
+      {needsPlayerLink && !claiming && (
+        <div className="card tiny" style={{ borderColor: 'rgba(245,200,76,.4)' }}>
+          👋 Estás entrando desde otro dispositivo (o navegador). Tocá tu nombre y confirmá tu email para
+          reconectar tu cuenta — no perdés nada de tu historial.
+        </div>
+      )}
 
       {claimable === null ? (
         <p className="empty">Cargando…</p>

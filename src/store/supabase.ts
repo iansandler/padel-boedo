@@ -18,6 +18,7 @@ type PlayerRow = {
   active: boolean
   created_at: string
   claimed_by: string | null
+  claimed_users: string[] | null
   email: string | null
 }
 type MatchRow = {
@@ -154,6 +155,7 @@ export class SupabaseStore implements Store {
         active: r.active,
         createdAt: r.created_at,
         claimedBy: r.claimed_by ?? undefined,
+        claimedUsers: r.claimed_users ?? undefined,
         email: r.email ?? undefined,
       })),
       matches: (matches.data as MatchRow[]).map((r) => ({
