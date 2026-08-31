@@ -109,8 +109,12 @@ export class SupabaseStore implements Store {
     }))
   }
 
-  async registerMember(name: string | null, claimPlayerId: string | null, email: string): Promise<void> {
-    const { error } = await this.client.rpc('register_member', {
+  async registerMember(
+    name: string | null,
+    claimPlayerId: string | null,
+    email: string,
+  ): Promise<{ playerId: string }> {
+    const { data, error } = await this.client.rpc('register_member', {
       display_name: name,
       claim_player: claimPlayerId,
       member_email: email,
@@ -121,6 +125,7 @@ export class SupabaseStore implements Store {
       if (m.includes('email_invalido')) throw new Error('email_invalido')
       throw new Error(m)
     }
+    return { playerId: (data as { player_id: string }).player_id }
   }
 
   async setAbonoConfig(groupId: string, weekday: number | null, cupos: number): Promise<void> {
@@ -308,6 +313,11 @@ export class SupabaseStore implements Store {
       },
       { onConflict: 'group_id,month' },
     )
+    if (error) throw new Error(error.message)
+  }
+
+  async deleteAbonoMonth(id: string) {
+    const { error } = await this.client.from('abono_months').delete().eq('id', id)
     if (error) throw new Error(error.message)
   }
 

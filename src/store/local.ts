@@ -62,23 +62,33 @@ export class LocalStore implements Store {
     if (!blob.group) {
       blob.group = { id: 'local-group', name: 'Pádel Boedo', role: 'admin', abonoWeekday: 4, abonoCupos: 4 }
     }
+    let playerId = ''
     if (claimPlayerId) {
       const p = blob.data.players.find((x) => x.id === claimPlayerId)
       if (!p) throw new Error('jugador_invalido')
       if (p.email && p.email.toLowerCase() !== clean) throw new Error('email_incorrecto')
       p.claimedBy = LOCAL_USER_ID
       p.email = clean
-    } else if (name && !blob.data.players.some((p) => p.claimedBy === LOCAL_USER_ID)) {
-      blob.data.players.push({
-        id: newId(),
-        name: name.trim(),
-        active: true,
-        createdAt: new Date().toISOString(),
-        claimedBy: LOCAL_USER_ID,
-        email: clean,
-      })
+      playerId = p.id
+    } else {
+      const existing = blob.data.players.find((p) => p.claimedBy === LOCAL_USER_ID)
+      if (existing) {
+        playerId = existing.id
+      } else {
+        const p: Player = {
+          id: newId(),
+          name: (name ?? 'Yo').trim(),
+          active: true,
+          createdAt: new Date().toISOString(),
+          claimedBy: LOCAL_USER_ID,
+          email: clean,
+        }
+        blob.data.players.push(p)
+        playerId = p.id
+      }
     }
     write(blob)
+    return { playerId }
   }
 
   async setAbonoConfig(_groupId: string, weekday: number | null, cupos: number) {
@@ -171,6 +181,12 @@ export class LocalStore implements Store {
       const i = d.abonoMonths.findIndex((x) => x.month === m.month)
       if (i >= 0) d.abonoMonths[i] = m
       else d.abonoMonths.push(m)
+    })
+  }
+
+  async deleteAbonoMonth(id: string) {
+    this.mutate((d) => {
+      d.abonoMonths = d.abonoMonths.filter((m) => m.id !== id)
     })
   }
 

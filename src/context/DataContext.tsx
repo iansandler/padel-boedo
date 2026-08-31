@@ -27,6 +27,7 @@ import type { GroupData } from '../store/store'
 import { useAuth } from './AuthContext'
 
 const store = createStore()
+const ME_KEY = 'padel-boedo-me'
 
 function emptyData(): GroupData {
   return { players: [], matches: [], events: [], signups: [], abonoMonths: [], ledger: [], voteSummary: [] }
@@ -84,6 +85,7 @@ type DataContextValue = {
   finalizeNight: (event: PadelEvent, playedIds: string[], noShowIds: string[]) => Promise<void>
   // plata
   saveAbonoMonth: (m: AbonoMonth) => Promise<void>
+  deleteAbonoMonth: (id: string) => Promise<void>
   registerPayment: (playerId: string, amount: number, month: string, notes?: string) => Promise<void>
   removeLedgerEntry: (id: string) => Promise<void>
   // nota de la noche (anónima; estadística pura, no toca ranking ni cupos)
@@ -194,9 +196,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const listClaimable = useCallback(() => store.listClaimable(), [])
 
+  // Auto-relink: la sesión perdió el vínculo con su jugador (pasa al entrar
+  // desde otro dispositivo), pero este dispositivo ya sabe quién sos y probó
+  // el email antes → se re-vincula solo, sin molestar a nadie.
+  const autoRelinkTried = useRef(false)
+  useEffect(() => {
+    if (!group || loading || myPlayerId !== null || autoRelinkTried.current) return
+    let raw: string | null = null
+    try {
+      raw = localStorage.getItem(ME_KEY)
+    } catch {
+      return
+    }
+    if (!raw) return
+    autoRelinkTried.current = true
+    void (async () => {
+      try {
+        const me = JSON.parse(raw) as { playerId: string; email: string }
+        if (!me?.playerId || !me?.email) return
+        await store.registerMember(null, me.playerId, me.email)
+        setData(await store.load(group.id))
+      } catch {
+        // no se pudo (el jugador ya no existe, o cambió el email):
+        // cae en la pantalla "¿Quién sos?", que sigue funcionando
+      }
+    })()
+  }, [group, loading, myPlayerId])
+
   const registerMember = useCallback(
     async (name: string | null, claimPlayerId: string | null, email: string) => {
-      await store.registerMember(name, claimPlayerId, email)
+      const { playerId } = await store.registerMember(name, claimPlayerId, email)
+      // recordar en ESTE dispositivo quién sos: si la sesión pierde el vínculo
+      // (pasa al entrar desde otro lado), la app se re-vincula sola y en
+      // silencio, sin volver a preguntar nada.
+      try {
+        localStorage.setItem(ME_KEY, JSON.stringify({ playerId, email: email.trim().toLowerCase() }))
+      } catch {
+        // storage lleno o bloqueado: el auto-relink es un extra, no rompe nada
+      }
       await loadGroups()
     },
     [loadGroups],
@@ -390,6 +427,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [group],
   )
 
+  const deleteAbonoMonth = useCallback(async (id: string) => {
+    await store.deleteAbonoMonth(id)
+    setData((prev) => ({ ...prev, abonoMonths: prev.abonoMonths.filter((m) => m.id !== id) }))
+  }, [])
+
   const registerPayment = useCallback(
     async (playerId: string, amount: number, month: string, notes?: string) => {
       const gid = requireGroup()
@@ -443,6 +485,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     signDown,
     finalizeNight,
     saveAbonoMonth,
+    deleteAbonoMonth,
     registerPayment,
     removeLedgerEntry,
     voteSummary: data.voteSummary,

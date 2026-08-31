@@ -28,13 +28,23 @@ function money(n: number): string {
 
 export function PlataPage() {
   const data = useData()
-  const { players, events, abonoMonths, ledger } = data
-  const [month, setMonth] = useState(currentMonth())
+  const { players, events, abonoMonths, ledger, group } = data
+  // El mes que importa es el del PRÓXIMO jueves de abono: a fin de mes ya se
+  // está armando (y pagando) el mes que viene. Los anteriores quedan como
+  // historia, navegables con las flechas.
+  const [month, setMonth] = useState(() => {
+    const hoy = new Date().toISOString().slice(0, 10)
+    const next = events
+      .filter((e) => e.kind === 'abono' && e.status !== 'cancelada' && e.date >= hoy)
+      .sort((a, b) => a.date.localeCompare(b.date))[0]
+    return next ? next.date.slice(0, 7) : currentMonth()
+  })
   const [editingCost, setEditingCost] = useState(false)
   const [costInput, setCostInput] = useState('')
   const [payingId, setPayingId] = useState<string | null>(null)
   const [payAmount, setPayAmount] = useState('')
   const [showLedger, setShowLedger] = useState(false)
+  const [confirmDeleteMonth, setConfirmDeleteMonth] = useState(false)
 
   const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players])
   const abonoMonth = abonoMonths.find((m) => m.month === month)
@@ -110,8 +120,8 @@ export function PlataPage() {
     <main>
       <h1>Plata</h1>
 
-      {/* selector de mes */}
-      <div className="row spread" style={{ marginBottom: 12 }}>
+      {/* selector de mes: el actual es el del próximo jueves; el resto, historia */}
+      <div className="row spread" style={{ marginBottom: 4 }}>
         <button className="small" onClick={() => setMonth(shiftMonth(month, -1))}>
           ←
         </button>
@@ -120,6 +130,11 @@ export function PlataPage() {
           →
         </button>
       </div>
+      {month < currentMonth() && (
+        <p className="tiny" style={{ textAlign: 'center', marginTop: 0 }}>
+          📅 Mes cerrado (historia)
+        </p>
+      )}
 
       {/* estado del pozo */}
       <div className="card">
@@ -167,6 +182,34 @@ export function PlataPage() {
             <div className="k">Saldo</div>
           </div>
         </div>
+        {/* borrar un mes cargado por error: solo admin y solo si no tuvo un peso */}
+        {abonoMonth && monthLedger.length === 0 && group?.role === 'admin' && (
+          <div style={{ marginTop: 10 }}>
+            {confirmDeleteMonth ? (
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span className="tiny" style={{ flex: 1 }}>
+                  ¿Borrar la configuración de {fmtMonth(month)}? No tuvo movimientos.
+                </span>
+                <button
+                  className="small danger"
+                  onClick={async () => {
+                    await data.deleteAbonoMonth(abonoMonth.id)
+                    setConfirmDeleteMonth(false)
+                  }}
+                >
+                  Sí, borrar
+                </button>
+                <button className="small ghost" onClick={() => setConfirmDeleteMonth(false)}>
+                  No
+                </button>
+              </div>
+            ) : (
+              <button className="small ghost" onClick={() => setConfirmDeleteMonth(true)}>
+                🗑 Borrar este mes
+              </button>
+            )}
+          </div>
+        )}
         {abonoMonth && nights > 0 && (
           <p className="tiny" style={{ margin: '8px 0 0' }}>
             {nights} fecha{nights === 1 ? '' : 's'} de abono este mes · la noche cuesta{' '}
