@@ -1,4 +1,6 @@
-import { newId, type PadelEvent, type Signup, type SignupStatus } from './types'
+import { addDays } from './dates'
+import { mondayOf } from './priority'
+import { effectiveDate, newId, type Match, type PadelEvent, type Signup, type SignupStatus } from './types'
 
 // ============================================================
 // La noche del jueves: quién jugó, quién quedó afuera, quién cedió o faltó.
@@ -9,8 +11,9 @@ import { newId, type PadelEvent, type Signup, type SignupStatus } from './types'
 // lista de espera y la marcaba como "faltó".
 // ============================================================
 
-/** cómo terminó cada uno esa noche (lo que se marca al cerrar/corregir) */
-export type NightMark = 'jugo' | 'afuera' | 'cedio' | 'no_show' | 'baja'
+/** cómo terminó cada uno esa noche (lo que se marca al cerrar/corregir).
+ *  nada = "No estaba": la inscripción se borra (neutro, como salir de la espera) */
+export type NightMark = 'jugo' | 'afuera' | 'cedio' | 'no_show' | 'baja' | 'nada'
 
 export const MARK_LABEL: Record<NightMark, string> = {
   jugo: 'Jugó',
@@ -18,6 +21,7 @@ export const MARK_LABEL: Record<NightMark, string> = {
   cedio: 'Cedió',
   no_show: 'Faltó',
   baja: 'Se bajó',
+  nada: 'No estaba',
 }
 
 function markFromStatus(status: SignupStatus): NightMark {
@@ -70,7 +74,7 @@ export function resolveNightStatuses(
   for (const s of eventSignups) {
     seen.add(s.playerId)
     const mark = marks[s.playerId]
-    if (!mark) continue
+    if (!mark || mark === 'nada') continue
     let next: Signup
     switch (mark) {
       case 'jugo':
@@ -100,9 +104,95 @@ export function resolveNightStatuses(
   return out
 }
 
+/** inscripciones a borrar: los marcados "No estaba" */
+export function removalsFromMarks(eventSignups: Signup[], marks: Record<string, NightMark>): string[] {
+  return eventSignups.filter((s) => marks[s.playerId] === 'nada').map((s) => s.id)
+}
+
 /** ids que jugaron según las marcas */
 export function playedFromMarks(marks: Record<string, NightMark>): string[] {
   return Object.entries(marks)
     .filter(([, m]) => m === 'jugo')
     .map(([id]) => id)
+}
+
+/** qué pasó con una fecha que no se jugó como siempre */
+export type NightOutcome =
+  | { kind: 'suspendida'; aFavor: boolean } // no se jugó: el turno queda a favor o se pierde
+  | { kind: 'otro_dia'; playDate: string } // se pasa a otro día (mismas inscripciones)
+  | { kind: 'reactivar' } // deshacer: vuelve a estar abierta
+
+// ============================================================
+// Estado de una fecha para la pantalla del jueves.
+// ============================================================
+
+export type NightPhase =
+  | 'proxima' // la inscripción todavía no abrió
+  | 'abierta' // inscripción abierta
+  | 'hoy' // se juega hoy
+  | 'por_cargar' // ya se jugó (o debió jugarse) y falta el resultado
+  | 'jugada' // con resultado
+  | 'suspendida'
+
+/** partidos de una fecha: los vinculados, o (sin v9) los del mismo día */
+export function matchesOfNight(event: PadelEvent, matches: Match[]): Match[] {
+  const day = effectiveDate(event)
+  return matches
+    .filter((m) => m.eventId === event.id || (!m.eventId && m.date === day))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+export function nightPhase(event: PadelEvent, _matches: Match[], today: string): NightPhase {
+  if (event.status === 'cancelada') return 'suspendida'
+  const day = effectiveDate(event)
+  // cerrada sin resultado (p. ej. "solo marcar quiénes jugaron") = jugada:
+  // no se insiste; la tarjeta ofrece cargarlo igual
+  if (event.status === 'jugada') return 'jugada'
+  if (day < today) return 'por_cargar'
+  if (day === today) return 'hoy'
+  if (event.kind !== 'abono' || today >= mondayOf(event.date)) return 'abierta'
+  return 'proxima'
+}
+
+/** las fechas que se muestran en la pantalla del jueves (abono + partidos extra) */
+export function isThursdayEvent(e: PadelEvent): boolean {
+  return e.kind === 'abono' || Boolean(e.recovers)
+}
+
+/**
+ * Fechas pasadas sin cerrar: quedan a la vista hasta resolverse (cargar el
+ * resultado, otra cancha o "no se jugó"). Si no, el turno queda como
+ * "pendiente" y la plata se vuelve un crédito que el club nunca dio.
+ */
+export function pendingNights(events: PadelEvent[], signups: Signup[], matches: Match[], today: string): PadelEvent[] {
+  return events
+    .filter(
+      (e) =>
+        isThursdayEvent(e) &&
+        effectiveDate(e) < today &&
+        nightPhase(e, matches, today) === 'por_cargar' &&
+        (e.kind === 'abono' || signups.some((s) => s.eventId === e.id && s.status !== 'baja')),
+    )
+    .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))
+}
+
+/** la próxima fecha a jugar (hoy o después) */
+export function nextNight(events: PadelEvent[], today: string): PadelEvent | undefined {
+  return events
+    .filter((e) => isThursdayEvent(e) && e.status !== 'cancelada' && e.status !== 'jugada' && effectiveDate(e) >= today)
+    .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))[0]
+}
+
+/** la última fecha jugada o suspendida de los últimos días (se ve hasta el lunes) */
+export function lastNight(events: PadelEvent[], today: string): PadelEvent | undefined {
+  const monday = mondayOf(today)
+  return events
+    .filter(
+      (e) =>
+        isThursdayEvent(e) &&
+        (e.status === 'jugada' || e.status === 'cancelada') &&
+        effectiveDate(e) <= today &&
+        effectiveDate(e) >= addDays(monday, -4),
+    )
+    .sort((a, b) => effectiveDate(b).localeCompare(effectiveDate(a)))[0]
 }

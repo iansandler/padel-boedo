@@ -1,121 +1,159 @@
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { AppHeader } from './components/AppHeader'
+import { TriangleAlert, WifiOff } from 'lucide-react'
+import { Component, useEffect, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { BottomNav } from './components/BottomNav'
+import { UpdatePill } from './components/UpdatePill'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { DataProvider, useData } from './context/DataContext'
 import { AccesoPage } from './pages/AccesoPage'
-import { AjustesPage } from './pages/AjustesPage'
-import { GuiaPage } from './pages/GuiaPage'
 import { ArmarPage } from './pages/ArmarPage'
-import { FechasPage } from './pages/FechasPage'
+import { FechaPage } from './pages/FechaPage'
+import { GuiaPage } from './pages/GuiaPage'
+import { JuevesPage } from './pages/JuevesPage'
 import { JugadoresPage } from './pages/JugadoresPage'
 import { JugadorPage } from './pages/JugadorPage'
-import { PartidosPage } from './pages/PartidosPage'
+import { PartidoPage } from './pages/PartidoPage'
+import { PerfilPage } from './pages/PerfilPage'
 import { PlataPage } from './pages/PlataPage'
-import { PrioridadPage } from './pages/PrioridadPage'
 import { PrivacidadPage } from './pages/PrivacidadPage'
-import { PuntosPage } from './pages/PuntosPage'
 import { RankingPage } from './pages/RankingPage'
-import { ToastProvider } from './ui/Toast'
+import { ReglasPage } from './pages/ReglasPage'
+import { Button, EmptyState, Skeleton, ToastProvider } from './ui'
 
 // Páginas visibles sin estar registrado
-const PUBLIC_PATHS = ['/privacidad', '/puntos', '/prioridad']
+const PUBLIC_PATHS = ['/privacidad', '/reglas', '/prioridad', '/puntos']
+
+function LegacyCargarRedirect() {
+  const { id } = useParams()
+  return <Navigate to={id ? `/partido/${id}` : '/partido/nuevo'} replace />
+}
+
+// cada pantalla nueva arranca arriba (salvo links a una sección: #ranking)
+function ScrollToTop() {
+  const { pathname, hash } = useLocation()
+  useEffect(() => {
+    if (!hash) window.scrollTo(0, 0)
+  }, [pathname, hash])
+  return null
+}
+
+function LoadingScreen() {
+  return (
+    <main className="page" aria-busy="true" aria-label="Cargando">
+      <div className="page-header" />
+      <Skeleton height={34} width="55%" />
+      <Skeleton height={260} radius={20} />
+      <Skeleton height={64} radius={20} />
+      <Skeleton height={64} radius={20} />
+    </main>
+  )
+}
 
 function Shell() {
   const { ready, hasSession, authError } = useAuth()
-  const { group, groupsLoading, needsRegistration, needsPlayerLink, error } = useData()
+  const { group, groupsLoading, loading, needsRegistration, needsPlayerLink, error } = useData()
   const location = useLocation()
   const isPublic = PUBLIC_PATHS.includes(location.pathname)
 
-  if (!ready || (hasSession && groupsLoading)) {
-    return (
-      <main>
-        <div className="empty">
-          <div className="big">🎾</div>
-          <p>Cargando…</p>
-        </div>
-      </main>
-    )
-  }
+  if (!ready || (hasSession && (groupsLoading || (group && loading)))) return <LoadingScreen />
 
   // la sesión invisible no se pudo crear (red caída o límite transitorio):
   // pantalla clara con reintento, en vez de un formulario que falla críptico
-  if (!hasSession && !isPublic) {
+  // (si los datos nunca cargaron, es un problema de conexión, no de "¿Quién sos?")
+  if ((!hasSession || (error && (!group || needsPlayerLink))) && !isPublic) {
     return (
-      <main>
-        <div className="empty">
-          <div className="big">📶</div>
-          <p>
-            No pudimos conectar con el servidor.
-            <br />
-            <span className="tiny">{authError}</span>
-          </p>
-          <button className="primary" onClick={() => window.location.reload()}>
-            Reintentar
-          </button>
-        </div>
-      </main>
-    )
-  }
-
-  if (error && !group) {
-    return (
-      <main>
-        <div className="empty">
-          <div className="big">😵</div>
-          <p>No se pudieron cargar los datos: {error}</p>
-          <button className="primary" onClick={() => window.location.reload()}>
-            Reintentar
-          </button>
-        </div>
+      <main className="page page--bare page--center">
+        <EmptyState
+          icon={WifiOff}
+          title="No pudimos conectar"
+          body={authError ?? error ?? 'Revisá la conexión y probá de nuevo.'}
+          action={
+            <Button variant="primary" onClick={() => window.location.reload()}>
+              Reintentar
+            </Button>
+          }
+        />
       </main>
     )
   }
 
   // sin registrar, o con la sesión desvinculada de su jugador (entró desde
   // otro dispositivo): en ambos casos, "¿Quién sos?"
-  if ((needsRegistration || needsPlayerLink) && !isPublic) {
-    return <AccesoPage />
-  }
+  if ((needsRegistration || needsPlayerLink) && !isPublic) return <AccesoPage />
 
-  const isGuia = location.pathname === '/guia'
-  const showChrome = group !== null && !isPublic && !isGuia
+  const showNav = group !== null && location.pathname !== '/guia'
 
   return (
     <>
-      {showChrome && <AppHeader />}
+      <ScrollToTop />
       <Routes>
-        <Route path="/" element={<FechasPage />} />
-        <Route path="/guia" element={<GuiaPage />} />
+        <Route path="/" element={<JuevesPage />} />
+        <Route path="/fecha/:date" element={<FechaPage />} />
         <Route path="/ranking" element={<RankingPage />} />
-        <Route path="/partidos" element={<PartidosPage />} />
-        <Route path="/cargar" element={<PartidosPage />} />
-        <Route path="/cargar/:id" element={<PartidosPage />} />
-        <Route path="/historial" element={<PartidosPage />} />
+        <Route path="/jugador/:id" element={<JugadorPage />} />
+        <Route path="/partido/:id" element={<PartidoPage />} />
         <Route path="/armar" element={<ArmarPage />} />
         <Route path="/plata" element={<PlataPage />} />
-        <Route path="/jugadores" element={<JugadoresPage />} />
-        <Route path="/jugador/:id" element={<JugadorPage />} />
-        <Route path="/ajustes" element={<AjustesPage />} />
-        <Route path="/puntos" element={<PuntosPage />} />
-        <Route path="/prioridad" element={<PrioridadPage />} />
+        <Route path="/perfil" element={<PerfilPage />} />
+        <Route path="/perfil/jugadores" element={<JugadoresPage />} />
+        <Route path="/reglas" element={<ReglasPage />} />
+        <Route path="/guia" element={<GuiaPage />} />
         <Route path="/privacidad" element={<PrivacidadPage />} />
+        {/* rutas viejas (links compartidos, PWA instaladas) */}
+        <Route path="/partidos" element={<Navigate to="/ranking?vista=partidos" replace />} />
+        <Route path="/historial" element={<Navigate to="/ranking?vista=partidos" replace />} />
+        <Route path="/cargar" element={<LegacyCargarRedirect />} />
+        <Route path="/cargar/:id" element={<LegacyCargarRedirect />} />
+        <Route path="/ajustes" element={<Navigate to="/perfil" replace />} />
+        <Route path="/jugadores" element={<Navigate to="/perfil/jugadores" replace />} />
+        <Route path="/prioridad" element={<Navigate to="/reglas" replace />} />
+        <Route path="/puntos" element={<Navigate to="/reglas#ranking" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      {showChrome && <BottomNav />}
+      {showNav && <BottomNav />}
     </>
   )
 }
 
+// Si algo falla al dibujar una pantalla: un aviso con "Reintentar" en vez
+// de una pantalla en blanco.
+class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="page page--bare page--center">
+        <EmptyState
+          icon={TriangleAlert}
+          title="Algo salió mal"
+          body="Volvé a abrir la app."
+          action={
+            <Button variant="primary" onClick={() => window.location.assign('/')}>
+              Volver al inicio
+            </Button>
+          }
+        />
+      </main>
+    )
+  }
+}
+
 export default function App() {
   return (
+    <ErrorBoundary>
     <AuthProvider>
       <DataProvider>
         <ToastProvider>
           <BrowserRouter>
             <Shell />
+            <UpdatePill />
           </BrowserRouter>
         </ToastProvider>
       </DataProvider>
     </AuthProvider>
+    </ErrorBoundary>
   )
 }

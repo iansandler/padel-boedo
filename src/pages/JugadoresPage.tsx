@@ -1,96 +1,201 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { UserPlus, Users } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useData } from '../context/DataContext'
+import { useAction } from '../lib/useAction'
+import type { Player } from '../lib/types'
+import { Avatar, Button, Card, EmptyState, Field, ListRow, Notice, PageHeader, Pill, Sheet, Switch } from '../ui'
+import { useFocusOnOpen } from './perfil/useFocusOnOpen'
+import '../styles/perfil.css'
+
+// Jugadores del grupo (abonados e invitados). Desactivar no borra nada: el
+// jugador deja de aparecer para armar partidos y su historia queda.
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export function JugadoresPage() {
-  const { players, computed, addPlayer, renamePlayer, setPlayerActive } = useData()
-  const [name, setName] = useState('')
+  const { players, myPlayerId, addPlayer } = useData()
+  const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editName, setEditName] = useState('')
 
-  const add = async () => {
-    const n = name.trim()
-    if (!n) return
-    if (players.some((p) => p.name.toLowerCase() === n.toLowerCase())) return
-    await addPlayer(n)
-    setName('')
-  }
-
-  const sorted = [...players].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+  const sorted = useMemo(
+    () =>
+      [...players].sort(
+        (a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }),
+      ),
+    [players],
+  )
+  const activeCount = players.filter((p) => p.active).length
+  const editing = players.find((p) => p.id === editingId) ?? null
 
   return (
-    <main>
-      <h1>Jugadores</h1>
-      <div className="row" style={{ gap: 8, marginBottom: 16 }}>
-        <input
-          placeholder="Nombre del jugador"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
-        />
-        <button className="primary" onClick={add} disabled={!name.trim()}>
+    <main className="page">
+      <PageHeader
+        back="/perfil"
+        title="Jugadores"
+        subtitle={players.length > 0 ? `${activeCount} ${activeCount === 1 ? 'activo' : 'activos'}` : undefined}
+      />
+
+      <Button variant="primary" icon={UserPlus} block onClick={() => setAdding(true)}>
+        Agregar jugador
+      </Button>
+
+      {sorted.length === 0 ? (
+        <EmptyState icon={Users} title="Todavía no hay jugadores" />
+      ) : (
+        <Card flush>
+          <div className="list">
+            {sorted.map((p) => (
+              <ListRow
+                key={p.id}
+                avatar
+                leading={<Avatar id={p.id} name={p.name} me={p.id === myPlayerId} />}
+                title={p.id === myPlayerId ? `${p.name} (vos)` : p.name}
+                subtitle={p.email ?? 'Sin cuenta'}
+                trailing={!p.active ? <Pill>Inactivo</Pill> : undefined}
+                chevron
+                onClick={() => setEditingId(p.id)}
+              />
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <AddPlayerSheet
+        open={adding}
+        onClose={() => setAdding(false)}
+        players={players}
+        onAdd={addPlayer}
+      />
+      {editing && <EditPlayerSheet key={editing.id} player={editing} players={players} onClose={() => setEditingId(null)} />}
+    </main>
+  )
+}
+
+function AddPlayerSheet({
+  open,
+  onClose,
+  players,
+  onAdd,
+}: {
+  open: boolean
+  onClose: () => void
+  players: Player[]
+  onAdd: (name: string) => Promise<void>
+}) {
+  const { run, busy } = useAction()
+  const [name, setName] = useState('')
+  const inputRef = useFocusOnOpen<HTMLInputElement>(open)
+  const clean = name.trim()
+  const duplicate = clean.length > 0 && players.some((p) => sameName(p.name, clean))
+
+  const close = () => {
+    setName('')
+    onClose()
+  }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!clean || duplicate) return
+    const ok = await run(async () => {
+      await onAdd(clean)
+      return true
+    }, `${clean} agregado`)
+    if (ok) close()
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={close}
+      title="Agregar jugador"
+      footer={
+        <Button type="submit" form="perfil-add-player" variant="primary" block loading={busy} disabled={!clean || duplicate}>
           Agregar
-        </button>
+        </Button>
+      }
+    >
+      <form id="perfil-add-player" className="stack" onSubmit={submit}>
+        <Field label="Nombre">
+          <input
+            ref={inputRef}
+            className="input"
+            placeholder="Ej: Lucas"
+            value={name}
+            maxLength={40}
+            autoComplete="off"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        {duplicate && <Notice>Ya hay un jugador con ese nombre.</Notice>}
+      </form>
+    </Sheet>
+  )
+}
+
+function EditPlayerSheet({ player, players, onClose }: { player: Player; players: Player[]; onClose: () => void }) {
+  const { renamePlayer, setPlayerActive } = useData()
+  const navigate = useNavigate()
+  const save = useAction()
+  const toggle = useAction()
+  const [name, setName] = useState(player.name)
+  const clean = name.trim()
+  const changed = clean.length > 0 && clean !== player.name
+  const duplicate = changed && players.some((p) => p.id !== player.id && sameName(p.name, clean))
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!changed || duplicate) return
+    const ok = await save.run(async () => {
+      await renamePlayer(player.id, clean)
+      return true
+    }, 'Nombre guardado')
+    if (ok) onClose()
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={player.name}
+      footer={
+        <Button
+          type="submit"
+          form="perfil-edit-player"
+          variant="primary"
+          block
+          loading={save.busy}
+          disabled={!changed || duplicate}
+        >
+          Guardar
+        </Button>
+      }
+    >
+      <form id="perfil-edit-player" className="stack" onSubmit={submit}>
+        <Field label="Nombre">
+          <input
+            className="input"
+            value={name}
+            maxLength={40}
+            autoComplete="off"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        {duplicate && <Notice>Ya hay un jugador con ese nombre.</Notice>}
+      </form>
+
+      <div className="stack stack--sm">
+        <Switch
+          checked={player.active}
+          onChange={(v) => void toggle.run(() => setPlayerActive(player.id, v), v ? `${player.name} está activo` : `${player.name} quedó inactivo`)}
+        >
+          Activo
+        </Switch>
+        <p className="t-footnote">Inactivo: no aparece para armar partidos. Su historia queda.</p>
       </div>
 
-      {sorted.map((p) => {
-        const st = computed.stats[p.id]
-        const hasMatches = (st?.matches ?? 0) > 0
-        return (
-          <div className="card" key={p.id} style={{ opacity: p.active ? 1 : 0.55 }}>
-            {editingId === p.id ? (
-              <div className="row" style={{ gap: 8 }}>
-                <input value={editName} onChange={(e) => setEditName(e.target.value)} autoFocus />
-                <button
-                  className="small primary"
-                  onClick={async () => {
-                    if (editName.trim()) await renamePlayer(p.id, editName)
-                    setEditingId(null)
-                  }}
-                >
-                  OK
-                </button>
-                <button className="small ghost" onClick={() => setEditingId(null)}>
-                  ✕
-                </button>
-              </div>
-            ) : (
-              <div className="row spread">
-                <Link to={`/jugador/${p.id}`} style={{ color: 'var(--ink)', textDecoration: 'none', fontWeight: 650 }}>
-                  {p.name}
-                  {!p.active && <span className="badge" style={{ marginLeft: 6 }}>inactivo</span>}
-                  <br />
-                  <span className="tiny">
-                    {hasMatches ? `${st.points} pts · ${st.matches} PJ` : 'sin partidos'}
-                  </span>
-                </Link>
-                <span className="row" style={{ gap: 6 }}>
-                  <button
-                    className="small ghost"
-                    aria-label="Renombrar"
-                    onClick={() => {
-                      setEditingId(p.id)
-                      setEditName(p.name)
-                    }}
-                  >
-                    ✏️
-                  </button>
-                  <button className="small ghost" onClick={() => setPlayerActive(p.id, !p.active)}>
-                    {p.active ? 'Desactivar' : 'Reactivar'}
-                  </button>
-                </span>
-              </div>
-            )}
-          </div>
-        )
-      })}
-
-      {players.length > 0 && (
-        <p className="tiny">
-          Desactivar oculta al jugador al armar y cargar partidos, pero conserva toda su historia (los partidos ya
-          jugados siguen contando para el ranking de los demás).
-        </p>
-      )}
-    </main>
+      <Button variant="ghost" block onClick={() => navigate(`/jugador/${player.id}`)}>
+        Ver perfil
+      </Button>
+    </Sheet>
   )
 }

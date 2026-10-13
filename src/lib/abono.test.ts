@@ -79,7 +79,7 @@ describe('helpers de semana', () => {
   })
 })
 
-describe('prioridades v2 (reglas del grupo)', () => {
+describe('prioridades: la disponibilidad suma', () => {
   it('si el lunes confirman 4, juegan esos 4', () => {
     const e = mkEvent(J1)
     const signups = ['p0', 'p1', 'p2', 'p3'].map((p, i) => mkSignup(e.id, p, `2026-08-31T10:0${i}:00`))
@@ -102,39 +102,96 @@ describe('prioridades v2 (reglas del grupo)', () => {
     expect(lineup.espera).toEqual(['p4'])
   })
 
-  it('con 5 el lunes, el que más jugó en el mes queda afuera', () => {
+  it('quien estuvo disponible le gana al que no se anotaba, aunque haya jugado más', () => {
+    // J1: p0..p3 se anotaron y jugaron (+1 c/u); p4 no se anotó (0)
     const e1 = mkEvent(J1, { status: 'jugada' })
     const h1 = ['p0', 'p1', 'p2', 'p3'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' }))
     const e2 = mkEvent(J2)
-    // los 4 que jugaron + p4 (0 jugados), todos lunes
     const signups = ['p0', 'p1', 'p2', 'p3', 'p4'].map((p, i) => mkSignup(e2.id, p, `2026-09-07T10:0${i}:00`))
-    const { lineup } = lineupFor(e2, signups, [{ event: e1, signups: h1 }])
-    expect(lineup.cupo).toContain('p4') // el que menos jugó entra
-    expect(lineup.espera).toHaveLength(1) // uno de los que jugó queda afuera
+    const { lineup, scores } = lineupFor(e2, signups, [{ event: e1, signups: h1 }])
+    expect(scores['p0'].score).toBe(1)
+    expect(scores['p4'].score).toBe(0)
+    expect(lineup.espera).toEqual(['p4'])
   })
 
-  it('bajarse tras confirmar penaliza las semanas siguientes, y decae', () => {
-    // p0 confirmó y se bajó el mismo día del partido en J1
+  it('pero el disponible que quedó afuera le gana al que jugó siempre', () => {
+    // J1: 5 anotados, p4 queda afuera (+2) y los otros juegan (+1)
     const e1 = mkEvent(J1, { status: 'jugada' })
     const h1 = [
-      mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-03T15:00:00' }),
+      ...['p0', 'p1', 'p2', 'p3'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
+      mkSignup(e1.id, 'p4', '2026-08-31T10:00:00', { status: 'anotado' }),
+    ]
+    const e2 = mkEvent(J2)
+    const signups = ['p0', 'p1', 'p2', 'p3', 'p4'].map((p, i) => mkSignup(e2.id, p, `2026-09-07T10:0${i}:00`))
+    const { lineup, scores } = lineupFor(e2, signups, [{ event: e1, signups: h1 }])
+    expect(scores['p4'].score).toBe(2)
+    expect(lineup.cupo).toContain('p4')
+    expect(lineup.espera).toHaveLength(1)
+  })
+
+  it('ceder el lugar cuenta como quedar afuera, sin penalización', () => {
+    const e1 = mkEvent(J1, { status: 'jugada' })
+    const h1 = [
+      ...['p1', 'p2', 'p3', 'p4'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
+      mkSignup(e1.id, 'p0', '2026-08-31T09:00:00', { status: 'cedio', cancelledAt: '2026-09-03T15:00:00' }),
+    ]
+    const e2 = mkEvent(J2)
+    const signups = ['p0', 'p1', 'p2', 'p3', 'p4'].map((p, i) => mkSignup(e2.id, p, `2026-09-07T10:0${i}:00`))
+    const { lineup, scores } = lineupFor(e2, signups, [{ event: e1, signups: h1 }])
+    expect(scores['p0'].score).toBe(2)
+    expect(scores['p0'].penalty).toBe(0)
+    expect(scores['p0'].lastOut).toBe(J1)
+    expect(lineup.cupo).toContain('p0')
+  })
+
+  it('bajarse el mismo día penaliza; bajarse antes con reemplazo no', () => {
+    const e1 = mkEvent(J1, { status: 'jugada' })
+    const h1 = [
+      mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-03T15:00:00' }), // jueves
+      mkSignup(e1.id, 'p5', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-01T15:00:00' }), // martes
       ...['p1', 'p2', 'p3', 'p4'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
     ]
-    // J2: p0 y p5 confirman lunes, ambos 0 jugados → decide la penalización
     const e2 = mkEvent(J2)
     const s2 = [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00'), mkSignup(e2.id, 'p5', '2026-09-07T11:00:00')]
     const { scores } = lineupFor(e2, s2, [{ event: e1, signups: h1 }])
-    expect(scores['p0'].cancelPenalty).toBeGreaterThan(0)
-    expect(scores['p5'].cancelPenalty).toBe(0)
-
-    // 6 semanas después (decay de 4 semanas) la penalización desapareció
-    const eLate = mkEvent('2026-10-15')
-    const sLate = [mkSignup(eLate.id, 'p0', '2026-10-12T10:00:00')]
-    const { scores: late } = lineupFor(eLate, sLate, [{ event: e1, signups: h1 }])
-    expect(late['p0'].cancelPenalty).toBe(0)
+    expect(scores['p0'].penalty).toBe(2)
+    expect(scores['p0'].score).toBe(-2)
+    expect(scores['p5'].penalty).toBe(0) // la reemplazaron: igual jugaron 4
   })
 
-  it('no-show pesa más que bajarse el mismo día', () => {
+  it('bajarse antes del día sin reemplazo (jugaron 3) penaliza', () => {
+    const e1 = mkEvent(J1, { status: 'jugada' })
+    const h1 = [
+      mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-01T15:00:00' }),
+      ...['p1', 'p2', 'p3'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
+    ]
+    const e2 = mkEvent(J2)
+    const { scores } = lineupFor(e2, [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00')], [{ event: e1, signups: h1 }])
+    expect(scores['p0'].penalty).toBe(2)
+  })
+
+  it('lo viejo deja de contar: la ventana es de 8 fechas jugadas', () => {
+    // p0 quedó afuera en la fecha 1; después hubo 8 fechas en las que no se anotó
+    const dates = Array.from({ length: 9 }, (_, i) => {
+      const d = new Date('2026-09-03T12:00:00')
+      d.setDate(d.getDate() + 7 * i)
+      return d.toISOString().slice(0, 10)
+    })
+    const history = dates.map((date, i) => {
+      const e = mkEvent(date, { status: 'jugada' })
+      const players = ['p1', 'p2', 'p3', 'p4']
+      const sigs = players.map((p) => mkSignup(e.id, p, date + 'T00:00:00', { status: 'jugo' }))
+      if (i === 0) sigs.push(mkSignup(e.id, 'p0', date + 'T00:00:00', { status: 'anotado' }))
+      return { event: e, signups: sigs }
+    })
+    const target = mkEvent('2026-11-12')
+    const withOld = lineupFor(target, [mkSignup(target.id, 'p0', '2026-11-09T10:00:00')], history.slice(0, 8))
+    expect(withOld.scores['p0'].score).toBe(2)
+    const aged = lineupFor(target, [mkSignup(target.id, 'p0', '2026-11-09T10:00:00')], history)
+    expect(aged.scores['p0'].score).toBe(0)
+  })
+
+  it('no-show resta más que bajarse el mismo día', () => {
     const e1 = mkEvent(J1, { status: 'jugada' })
     const h1 = [
       mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'no_show' }),
@@ -143,7 +200,26 @@ describe('prioridades v2 (reglas del grupo)', () => {
     const e2 = mkEvent(J2)
     const s2 = [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00'), mkSignup(e2.id, 'p1', '2026-09-07T10:01:00')]
     const { scores } = lineupFor(e2, s2, [{ event: e1, signups: h1 }])
-    expect(scores['p0'].cancelPenalty).toBeGreaterThan(scores['p1'].cancelPenalty)
+    expect(scores['p0'].penalty).toBeGreaterThan(scores['p1'].penalty)
+  })
+
+  it('en una fecha que cambió de cancha no se penaliza a nadie', () => {
+    const e1 = mkEvent(J1, { status: 'jugada', venue: 'La Normanda' })
+    const h1 = [
+      mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-03T15:00:00' }),
+      ...['p1', 'p2', 'p3'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
+    ]
+    const e2 = mkEvent(J2)
+    const { scores } = lineupFor(e2, [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00')], [{ event: e1, signups: h1 }])
+    expect(scores['p0'].penalty).toBe(0)
+  })
+
+  it('las fechas suspendidas no cuentan para la rotación', () => {
+    const e1 = mkEvent(J1, { status: 'cancelada', turno: 'a_favor' })
+    const h1 = [mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'anotado' })]
+    const e2 = mkEvent(J2)
+    const { scores } = lineupFor(e2, [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00')], [{ event: e1, signups: h1 }])
+    expect(scores['p0'].score).toBe(0)
   })
 
   it('desempate final por mejor ranking', () => {
@@ -182,10 +258,10 @@ describe('modo parejas fijas', () => {
     ['p6', 'p7'],
   ]
 
-  it('entran las 2 parejas completas que menos jugaron juntas en el mes', () => {
-    // J1: jugaron p0+p1 y p2+p3
+  it('entran las 2 parejas completas que quedaron afuera la fecha anterior', () => {
+    // J1: se anotaron todos; jugaron p0+p1 y p2+p3, las otras dos quedaron afuera
     const e1 = mkEvent(J1, { status: 'jugada' })
-    const h1 = ['p0', 'p1', 'p2', 'p3'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' }))
+    const h1 = P8.map((p, i) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: i < 4 ? 'jugo' : 'anotado' }))
     // J2: confirman TODOS el lunes
     const e2 = mkEvent(J2)
     const signups = P8.map((p, i) => mkSignup(e2.id, p, `2026-09-07T10:0${i}:00`))
@@ -294,5 +370,22 @@ describe('cuenta corriente', () => {
     expect(abonoNightsInMonth(events, '2026-09')).toBe(3)
     const m = mkMonth('2026-09')
     expect(nightCost(events[0], m, events)).toBeCloseTo(100000 / 3, 1)
+  })
+})
+
+describe('penalización por bajarse: ¿te reemplazaron?', () => {
+  it('si la noche terminó corta por un faltazo, el que se bajó con tiempo no paga', () => {
+    // p0 se bajó el martes y entró p4; el jueves p3 no vino → jugaron 3
+    const e1 = mkEvent(J1, { status: 'jugada' })
+    const h1 = [
+      mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-01T15:00:00' }),
+      ...['p1', 'p2', 'p4'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
+      mkSignup(e1.id, 'p3', '2026-08-31T10:00:00', { status: 'no_show' }),
+    ]
+    const e2 = mkEvent(J2)
+    const s2 = [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00'), mkSignup(e2.id, 'p3', '2026-09-07T10:01:00')]
+    const { scores } = lineupFor(e2, s2, [{ event: e1, signups: h1 }])
+    expect(scores['p0'].penalty).toBe(0)
+    expect(scores['p3'].penalty).toBe(4)
   })
 })

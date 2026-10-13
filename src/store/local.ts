@@ -1,3 +1,4 @@
+import { demoBlob, DEMO_ME_EMAIL } from './demo'
 import {
   newId,
   type AbonoMonth,
@@ -7,9 +8,10 @@ import {
   type Player,
   type Signup,
 } from '../lib/types'
-import type { GroupData, GroupInfo, Store } from './store'
+import { applyEventPatch, type EventPatch, type GroupData, type GroupInfo, type Store } from './store'
 
 const KEY = 'padel-parejo-data-v3'
+export const IS_DEMO = import.meta.env.VITE_DEMO === '1' || import.meta.env.MODE === 'demo'
 const LOCAL_USER_ID = 'local-user'
 
 type RawVote = { eventId: string; playerId: string; voter: string; score: number }
@@ -34,7 +36,28 @@ function read(): Blob {
   } catch {
     // datos corruptos: se arranca vacío antes que romper la app
   }
+  // versión DEMO: arranca con datos de prueba (solo en este navegador)
+  if (IS_DEMO) {
+    const blob = demoBlob()
+    try {
+      localStorage.setItem(KEY, JSON.stringify(blob))
+      localStorage.setItem('padel-boedo-me', JSON.stringify({ playerId: blob.data.players[0].id, email: DEMO_ME_EMAIL }))
+      localStorage.setItem('pp-guia-vista', '1')
+    } catch {
+      // sin storage: la demo se ve igual, sin guardar cambios
+    }
+    return blob
+  }
   return { group: null, data: emptyData() }
+}
+
+/** borra la demo y la vuelve a armar con fechas de hoy */
+export function resetDemo() {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // nada que borrar
+  }
 }
 
 function write(blob: Blob) {
@@ -172,8 +195,28 @@ export class LocalStore implements Store {
     })
   }
 
+  async patchEvent(id: string, patch: EventPatch) {
+    this.mutate((d) => {
+      const i = d.events.findIndex((x) => x.id === id)
+      if (i < 0) throw new Error('la fecha ya no existe')
+      d.events[i] = applyEventPatch(d.events[i], patch)
+    })
+  }
+
+  async deleteEvent(id: string) {
+    this.mutate((d) => {
+      d.events = d.events.filter((x) => x.id !== id)
+    })
+  }
+
   async saveSignup(s: Signup) {
     this.mutate((d) => this.upsert(d.signups, s))
+  }
+
+  async deleteSignup(id: string) {
+    this.mutate((d) => {
+      d.signups = d.signups.filter((x) => x.id !== id)
+    })
   }
 
   async saveAbonoMonth(m: AbonoMonth) {

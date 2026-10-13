@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { defaultMarks, playedFromMarks, resolveNightStatuses } from './night'
-import type { PadelEvent, Signup } from './types'
+import {
+  defaultMarks,
+  matchesOfNight,
+  nightPhase,
+  pendingNights,
+  playedFromMarks,
+  removalsFromMarks,
+  resolveNightStatuses,
+} from './night'
+import type { Match, PadelEvent, Signup } from './types'
 
 let seq = 0
 const nid = () => `n-${seq++}`
@@ -70,5 +78,43 @@ describe('cerrar la noche: marcas explícitas', () => {
     const changes = resolveNightStatuses('ev1', signups, { a: 'jugo', guest: 'jugo' }, '2026-10-15T23:00:00Z')
     expect(changes.find((s) => s.playerId === 'guest')?.status).toBe('jugo')
     expect(playedFromMarks({ a: 'jugo', guest: 'jugo', z: 'afuera' }).sort()).toEqual(['a', 'guest'])
+  })
+})
+
+describe('estado de cada fecha', () => {
+  const today = '2026-10-13' // martes
+  it('fases según el día y el estado', () => {
+    expect(nightPhase(ev({ date: '2026-10-22' }), [], today)).toBe('proxima') // abre el lun 19
+    expect(nightPhase(ev({ date: '2026-10-15' }), [], today)).toBe('abierta')
+    expect(nightPhase(ev({ date: '2026-10-13' }), [], today)).toBe('hoy')
+    expect(nightPhase(ev({ date: '2026-10-08' }), [], today)).toBe('por_cargar')
+    expect(nightPhase(ev({ date: '2026-10-08', status: 'jugada' }), [], today)).toBe('jugada')
+    expect(nightPhase(ev({ date: '2026-10-08', status: 'cancelada' }), [], today)).toBe('suspendida')
+  })
+
+  it('una fecha pasada a otro día usa el día nuevo', () => {
+    expect(nightPhase(ev({ date: '2026-10-08', playDate: '2026-10-14' }), [], today)).toBe('abierta')
+  })
+
+  it('las noches pasadas sin cerrar quedan pendientes hasta resolverse (aunque sean viejas)', () => {
+    const recent = ev({ id: 'r', date: '2026-10-08' })
+    const old = ev({ id: 'o', date: '2026-09-10' })
+    const closed = ev({ id: 'c', date: '2026-10-01', status: 'jugada' })
+    const signups = [su('a', 'anotado', { eventId: 'r' })]
+    expect(pendingNights([recent, old, closed], signups, [], today).map((e) => e.id)).toEqual(['o', 'r'])
+  })
+
+  it('"No estaba" borra la inscripción y no la cambia', () => {
+    const signups = [su('a', 'jugo'), su('b', 'anotado')]
+    expect(resolveNightStatuses('ev1', signups, { a: 'jugo', b: 'nada' }, 'x')).toEqual([])
+    expect(removalsFromMarks(signups, { a: 'jugo', b: 'nada' })).toEqual([signups[1].id])
+  })
+
+  it('los partidos de una fecha: vinculados o del mismo día', () => {
+    const e = ev({ id: 'x', date: '2026-10-08' })
+    const linked = { id: 'm1', date: '2026-10-09', teamA: ['a', 'b'], teamB: ['c', 'd'], sets: [], createdAt: '1', eventId: 'x' } as Match
+    const sameDay = { id: 'm2', date: '2026-10-08', teamA: ['a', 'b'], teamB: ['c', 'd'], sets: [], createdAt: '2' } as Match
+    const other = { id: 'm3', date: '2026-10-08', teamA: ['a', 'b'], teamB: ['c', 'd'], sets: [], createdAt: '3', eventId: 'y' } as Match
+    expect(matchesOfNight(e, [linked, sameDay, other]).map((m) => m.id)).toEqual(['m1', 'm2'])
   })
 })

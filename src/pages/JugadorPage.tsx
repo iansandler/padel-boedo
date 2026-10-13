@@ -1,222 +1,191 @@
-import { useMemo } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { UserX } from 'lucide-react'
+import { useMemo, type ReactNode } from 'react'
+import { useParams } from 'react-router-dom'
 import { LineChart } from '../components/LineChart'
 import { useData } from '../context/DataContext'
-import { matchWinner } from '../lib/types'
+import { decimal, fmtDay } from '../lib/format'
+import { matchWinner, type Match } from '../lib/types'
+import { Avatar, Card, EmptyState, ListRow, PageHeader, Pill, Section, Stat } from '../ui'
+import {
+  chemistry,
+  groupScore,
+  nameMap,
+  newestFirst,
+  pairName,
+  positions,
+  rankedPlayers,
+  recordText,
+  winPct,
+} from './ranking/stats'
+import '../styles/ranking.css'
+
+const RESULT = {
+  win: { label: 'Victoria', tone: 'positive' },
+  loss: { label: 'Derrota', tone: 'negative' },
+  draw: { label: 'Empate', tone: 'neutral' },
+} as const
+
+function RecentMatch({ match, playerId, names }: { match: Match; playerId: string; names: Record<string, string> }) {
+  const inA = match.teamA.includes(playerId)
+  const mine = inA ? match.teamA : match.teamB
+  const theirs = inA ? match.teamB : match.teamA
+  const partner = mine[0] === playerId ? mine[1] : mine[0]
+  const w = matchWinner(match.sets)
+  const result = RESULT[w === 'draw' ? 'draw' : (w === 'A') === inA ? 'win' : 'loss']
+  return (
+    <Card className="rank-recent">
+      <div className="row spread">
+        <span className="row row--sm">
+          <Pill tone={result.tone}>{result.label}</Pill>
+          <span className="t-footnote">{fmtDay(match.date)}</span>
+        </span>
+        <span className="row row--sm">
+          {match.sets.map((s, i) => (
+            <Pill key={i}>
+              <span className="num">{inA ? `${s.a}-${s.b}` : `${s.b}-${s.a}`}</span>
+            </Pill>
+          ))}
+        </span>
+      </div>
+      <p className="t-subhead">
+        con <span className="t-strong">{names[partner] ?? '?'}</span> vs {pairName(theirs, names)}
+      </p>
+    </Card>
+  )
+}
 
 export function JugadorPage() {
-  const { id } = useParams()
-  const { players, matches, computed, voteSummary } = useData()
+  const { id = '' } = useParams()
+  const { players, matches, computed, voteSummary, myPlayerId } = useData()
 
   const player = players.find((p) => p.id === id)
-  const st = id ? computed.stats[id] : undefined
-  const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players])
+  const st = computed.stats[id]
+  const names = useMemo(() => nameMap(players), [players])
 
-  const rank = useMemo(() => {
-    if (!id || !st || st.matches === 0) return null
-    const ranked = players
-      .filter((p) => (computed.stats[p.id]?.matches ?? 0) > 0)
-      .sort((a, b) => computed.stats[b.id].points - computed.stats[a.id].points)
-    return ranked.findIndex((p) => p.id === id) + 1
-  }, [id, st, players, computed])
+  const rank = useMemo(
+    () => positions(rankedPlayers(players, computed.stats), computed.stats)[id] ?? null,
+    [players, computed, id],
+  )
 
   const recent = useMemo(
     () =>
-      [...matches]
-        .filter((m) => id && (m.teamA.includes(id) || m.teamB.includes(id)))
-        .sort((a, b) => (a.date !== b.date ? b.date.localeCompare(a.date) : b.createdAt.localeCompare(a.createdAt)))
+      matches
+        .filter((m) => m.teamA.includes(id) || m.teamB.includes(id))
+        .sort(newestFirst)
         .slice(0, 8),
     [matches, id],
   )
 
+  const nota = useMemo(() => groupScore(voteSummary, id), [voteSummary, id])
+
   if (!player || !st) {
     return (
-      <main>
-        <p className="empty">Jugador no encontrado.</p>
+      <main className="page">
+        <PageHeader back="/ranking" title="Jugador" />
+        <EmptyState icon={UserX} title="No encontramos ese jugador" />
       </main>
     )
   }
 
-  // Mejor/peor compañero y rival (mínimo 2 partidos para que signifique algo)
-  const bestOf = (rec: typeof st.partners, best: boolean) => {
-    const entries = Object.entries(rec).filter(([, v]) => v.matches >= 2)
-    if (entries.length === 0) return null
-    entries.sort((x, y) => y[1].wins / y[1].matches - x[1].wins / x[1].matches)
-    const e = best ? entries[0] : entries[entries.length - 1]
-    return { name: names[e[0]] ?? '?', ...e[1] }
-  }
-  const bestPartner = bestOf(st.partners, true)
-  const worstPartner = bestOf(st.partners, false)
-  const easiestRival = bestOf(st.opponents, true)
-  const hardestRival = bestOf(st.opponents, false)
+  const played = st.matches > 0
+  const chem = chemistry(st)
+  const games = st.gamesWon + st.gamesLost
 
-  const wr = st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : 0
+  const numbers: { value: ReactNode; label: string; tone?: 'positive' | 'negative' }[] = played
+    ? [
+        { value: st.matches, label: 'Partidos' },
+        { value: `${st.wins}-${st.losses}`, label: 'Ganados-Perdidos' },
+        ...(st.draws > 0 ? [{ value: st.draws, label: st.draws === 1 ? 'Empate' : 'Empates' }] : []),
+        { value: `${st.setsWon}-${st.setsLost}`, label: 'Sets' },
+        { value: games > 0 ? `${Math.round((st.gamesWon / games) * 100)}%` : '–', label: 'Games ganados' },
+        st.streak > 0
+          ? { value: st.streak, label: 'Ganados seguidos', tone: 'positive' as const }
+          : st.streak < 0
+            ? { value: -st.streak, label: 'Perdidos seguidos', tone: 'negative' as const }
+            : { value: '–', label: 'Racha' },
+      ]
+    : []
+  // la nota sale de los votos de las noches: puede haber aunque no haya partidos cargados
+  if (nota !== null) numbers.push({ value: decimal(nota), label: 'Nota del grupo' })
+
+  const chemRows = [
+    { pick: chem.partner, label: 'Mejor compañero' },
+    { pick: chem.hardest, label: 'Rival más difícil' },
+    { pick: chem.favorite, label: 'Rival favorito' },
+  ].filter((r) => r.pick !== null)
 
   return (
-    <main>
-      <p style={{ margin: '0 0 4px' }}>
-        <Link to="/ranking" className="tiny">
-          ← Ranking
-        </Link>
-      </p>
-      <h1>
-        {player.name}{' '}
-        {st.calibrating && st.matches > 0 && <span className="badge cal">calibrando</span>}
-        {!player.active && <span className="badge">inactivo</span>}
-      </h1>
+    <main className="page">
+      <PageHeader
+        back="/ranking"
+        title={
+          <span className="rank-name">
+            <span className="truncate">{player.name}</span>
+            {played && st.calibrating && <Pill tone="warning">provisorio</Pill>}
+            {!player.active && <Pill>inactivo</Pill>}
+          </span>
+        }
+      />
 
-      <div className="stat-grid" style={{ marginBottom: 14 }}>
-        <div className="stat-tile">
-          <div className="v">{st.points}</div>
-          <div className="k">Puntos</div>
+      <Card hero>
+        <div className="row">
+          <Avatar id={player.id} name={player.name} size={56} me={player.id === myPlayerId} />
+          <div className="stat-row grow">
+            <Stat value={st.points} label="Puntos" />
+            <Stat value={rank ? `#${rank}` : '–'} label="Posición" />
+            <Stat value={played ? `${winPct(st)}%` : '–'} label="Ganados" />
+          </div>
         </div>
-        <div className="stat-tile">
-          <div className="v">{rank ? `#${rank}` : '–'}</div>
-          <div className="k">Ranking</div>
-        </div>
-        <div className="stat-tile">
-          <div className="v">{wr}%</div>
-          <div className="k">Victorias</div>
-        </div>
-      </div>
+      </Card>
 
-      <h2>Evolución</h2>
-      <div className="card">
-        <LineChart history={st.history} />
-      </div>
+      <Section title="Evolución">
+        <Card>
+          <LineChart history={st.history} />
+        </Card>
+      </Section>
 
-      <h2>Números</h2>
-      <div className="stat-grid">
-        <div className="stat-tile">
-          <div className="v">{st.matches}</div>
-          <div className="k">Partidos</div>
-        </div>
-        <div className="stat-tile">
-          <div className="v">
-            {st.wins}-{st.losses}
-            {st.draws > 0 ? `-${st.draws}` : ''}
-          </div>
-          <div className="k">G-P{st.draws > 0 ? '-E' : ''}</div>
-        </div>
-        <div className="stat-tile">
-          <div className="v">
-            {st.streak > 0 ? `+${st.streak}` : st.streak}
-          </div>
-          <div className="k">Racha</div>
-        </div>
-        <div className="stat-tile">
-          <div className="v">
-            {st.setsWon}-{st.setsLost}
-          </div>
-          <div className="k">Sets</div>
-        </div>
-        <div className="stat-tile">
-          <div className="v">
-            {st.gamesWon}-{st.gamesLost}
-          </div>
-          <div className="k">Games</div>
-        </div>
-        <div className="stat-tile">
-          <div className="v">{st.gamesWon + st.gamesLost > 0 ? `${Math.round((st.gamesWon / (st.gamesWon + st.gamesLost)) * 100)}%` : '–'}</div>
-          <div className="k">Games gan.</div>
-        </div>
-        {(() => {
-          // nota del grupo (voto anónimo por noche): promedio ponderado por votos
-          const mine = voteSummary.filter((v) => v.playerId === player.id)
-          const totalVotes = mine.reduce((a, v) => a + v.votes, 0)
-          if (totalVotes === 0) return null
-          const avg = mine.reduce((a, v) => a + v.avg * v.votes, 0) / totalVotes
-          return (
-            <div className="stat-tile">
-              <div className="v">⭐ {avg.toFixed(1)}</div>
-              <div className="k">Nota del grupo</div>
+      {numbers.length > 0 && (
+        <Section title="Números">
+          <Card>
+            <div className="stat-row rank-stats">
+              {numbers.map((n) => (
+                <Stat key={n.label} value={n.value} label={n.label} tone={n.tone} />
+              ))}
             </div>
-          )
-        })()}
-      </div>
+          </Card>
+        </Section>
+      )}
 
-      {(bestPartner || easiestRival) && (
-        <>
-          <h2>Química</h2>
-          <div className="card">
-            {bestPartner && (
-              <div className="row spread" style={{ padding: '4px 0' }}>
-                <span className="muted">Mejor compañero</span>
-                <span style={{ fontWeight: 650 }}>
-                  {bestPartner.name} <span className="tiny">({bestPartner.wins}-{bestPartner.losses})</span>
-                </span>
-              </div>
-            )}
-            {worstPartner && worstPartner.name !== bestPartner?.name && (
-              <div className="row spread" style={{ padding: '4px 0' }}>
-                <span className="muted">Peor compañero</span>
-                <span style={{ fontWeight: 650 }}>
-                  {worstPartner.name} <span className="tiny">({worstPartner.wins}-{worstPartner.losses})</span>
-                </span>
-              </div>
-            )}
-            {hardestRival && (
-              <div className="row spread" style={{ padding: '4px 0' }}>
-                <span className="muted">Rival más difícil</span>
-                <span style={{ fontWeight: 650 }}>
-                  {hardestRival.name} <span className="tiny">({hardestRival.wins}-{hardestRival.losses})</span>
-                </span>
-              </div>
-            )}
-            {easiestRival && easiestRival.name !== hardestRival?.name && (
-              <div className="row spread" style={{ padding: '4px 0' }}>
-                <span className="muted">Rival favorito</span>
-                <span style={{ fontWeight: 650 }}>
-                  {easiestRival.name} <span className="tiny">({easiestRival.wins}-{easiestRival.losses})</span>
-                </span>
-              </div>
-            )}
-            <p className="tiny" style={{ margin: '6px 0 0' }}>
-              Récord {'{'}ganados-perdidos{'}'} con al menos 2 partidos compartidos.
-            </p>
-          </div>
-        </>
+      {chemRows.length > 0 && (
+        <Section title="Química">
+          <Card flush>
+            <div className="list">
+              {chemRows.map(({ pick, label }) =>
+                pick ? (
+                  <ListRow
+                    key={label}
+                    avatar
+                    to={`/jugador/${pick.id}`}
+                    leading={<Avatar id={pick.id} name={names[pick.id] ?? '?'} />}
+                    title={names[pick.id] ?? '?'}
+                    subtitle={label}
+                    trailing={<span className="num t-strong">{recordText(pick.rec)}</span>}
+                  />
+                ) : null,
+              )}
+            </div>
+          </Card>
+        </Section>
       )}
 
       {recent.length > 0 && (
-        <>
-          <h2>Últimos partidos</h2>
-          {recent.map((m) => {
-            const winner = matchWinner(m.sets)
-            const inA = m.teamA.includes(player.id)
-            const won = (inA && winner === 'A') || (!inA && winner === 'B')
-            const drew = winner === 'draw'
-            const my = inA ? m.teamA : m.teamB
-            const their = inA ? m.teamB : m.teamA
-            const partner = my[0] === player.id ? my[1] : my[0]
-            return (
-              <div className="card" key={m.id}>
-                <div className="row spread">
-                  <span className="tiny">
-                    {new Date(m.date + 'T12:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}
-                  </span>
-                  <span
-                    className="badge"
-                    style={{ color: drew ? 'var(--ink-2)' : won ? 'var(--accent)' : 'var(--red)' }}
-                  >
-                    {drew ? 'Empate' : won ? 'Victoria' : 'Derrota'}
-                  </span>
-                </div>
-                <div style={{ marginTop: 6, fontWeight: 600 }}>
-                  con {names[partner] ?? '?'} <span className="muted">vs</span> {names[their[0]] ?? '?'} +{' '}
-                  {names[their[1]] ?? '?'}
-                </div>
-                <div className="row" style={{ gap: 6, marginTop: 6 }}>
-                  {m.sets.map((s, i) => (
-                    <span className="score-pill" key={i}>
-                      {inA ? `${s.a}–${s.b}` : `${s.b}–${s.a}`}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )
-          })}
-        </>
+        <Section title="Últimos partidos">
+          <div className="stack stack--sm">
+            {recent.map((m) => (
+              <RecentMatch key={m.id} match={m} playerId={player.id} names={names} />
+            ))}
+          </div>
+        </Section>
       )}
     </main>
   )

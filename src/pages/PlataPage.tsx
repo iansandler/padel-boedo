@@ -1,394 +1,262 @@
+import { ChevronLeft, ChevronRight, Plus, ReceiptText, Settings2, Ticket, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useData } from '../context/DataContext'
-import { monthAR as currentMonth, shiftMonth, todayAR } from '../lib/dates'
-import { abonoNightsInMonth, aporteSugerido, balances, poolStatus, round2 } from '../lib/money'
-import { newId } from '../lib/types'
+import { shiftMonth, todayAR } from '../lib/dates'
+import { fmtDay, fmtMonth, money, monthName } from '../lib/format'
+import { Avatar, Button, Card, EmptyState, IconButton, ListRow, Notice, PageHeader, Pill, Section, Stat } from '../ui'
+import { BalanceAmount, BalanceShort, OweLine } from './plata/Balance'
+import { ConfigSheet } from './plata/ConfigSheet'
+import { CreditSheet } from './plata/CreditSheet'
+import { MovementsSheet } from './plata/MovementsSheet'
+import { defaultMonth, oweLine, usePlataModel, type ConfigDraft } from './plata/model'
+import { PaymentSheet } from './plata/PaymentSheet'
+import { PlayerSheet } from './plata/PlayerSheet'
+import '../styles/plata.css'
 
-
-function fmtMonth(month: string): string {
-  const s = new Date(month + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-function money(n: number): string {
-  const v = Object.is(n, -0) ? 0 : n
-  const abs = Math.abs(v).toLocaleString('es-AR', { maximumFractionDigits: 0 })
-  return v < 0 ? `−$${abs}` : `$${abs}`
-}
+type SheetState =
+  | { kind: 'pay'; pid: string; back?: SheetState }
+  | { kind: 'player'; pid: string }
+  | { kind: 'movs' }
+  | { kind: 'config'; draft?: ConfigDraft }
+  | { kind: 'credit'; eventId: string }
 
 export function PlataPage() {
   const data = useData()
-  const { players, events, abonoMonths, ledger, group } = data
+  const navigate = useNavigate()
+  const { players, events, myPlayerId: me } = data
+  const today = todayAR()
+
   // El mes que importa es el del PRÓXIMO jueves de abono: a fin de mes ya se
-  // está armando (y pagando) el mes que viene. Los anteriores quedan como
-  // historia, navegables con las flechas.
-  const [month, setMonth] = useState(() => {
-    const hoy = todayAR()
-    const next = events
-      .filter((e) => e.kind === 'abono' && e.status !== 'cancelada' && e.date >= hoy)
-      .sort((a, b) => a.date.localeCompare(b.date))[0]
-    return next ? next.date.slice(0, 7) : currentMonth()
-  })
-  const [editingCost, setEditingCost] = useState(false)
-  const [costInput, setCostInput] = useState('')
-  const [payingId, setPayingId] = useState<string | null>(null)
-  const [payAmount, setPayAmount] = useState('')
-  const [showLedger, setShowLedger] = useState(false)
-  const [confirmDeleteMonth, setConfirmDeleteMonth] = useState(false)
+  // arma (y se paga) el que viene. Los otros, navegables con las flechas.
+  const base = useMemo(() => defaultMonth(events, today), [events, today])
+  const [picked, setPicked] = useState<string | null>(null)
+  const month = picked ?? base
+  const m = usePlataModel(month)
+  const [sheet, setSheet] = useState<SheetState | null>(null)
+  const close = () => setSheet(null)
 
-  const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players])
-  const abonoMonth = abonoMonths.find((m) => m.month === month)
-  const prevBalances = useMemo(() => balances(ledger, shiftMonth(month, -1)), [ledger, month])
-  const totalBalances = useMemo(() => balances(ledger, month), [ledger, month])
-  const pool = poolStatus(month, abonoMonth, ledger)
-  const aportes = abonoMonth ? aporteSugerido(abonoMonth, prevBalances) : {}
-  const nights = abonoNightsInMonth(events, month)
+  const monthLabel = monthName(month)
+  const prevLabel = monthName(m.prev)
 
-  // filas: abonados del mes + cualquiera con movimientos en el mes
-  const rowIds = useMemo(() => {
-    const ids = new Set<string>(abonoMonth?.memberIds ?? [])
-    for (const e of ledger) if (e.month === month) ids.add(e.playerId)
-    return [...ids].sort((a, b) => (names[a] ?? '').localeCompare(names[b] ?? ''))
-  }, [abonoMonth, ledger, month, names])
+  const header = (
+    <PageHeader
+      title="Plata"
+      subtitle={
+        <div className="plata-month">
+          <IconButton icon={ChevronLeft} label="Mes anterior" size={20} onClick={() => setPicked(shiftMonth(month, -1))} />
+          <span className="plata-month__label" aria-live="polite">
+            {fmtMonth(month)}
+          </span>
+          <IconButton icon={ChevronRight} label="Mes siguiente" size={20} onClick={() => setPicked(shiftMonth(month, 1))} />
+        </div>
+      }
+      actions={
+        players.length > 0 && (
+          <IconButton icon={Settings2} label="Configurar mes" onClick={() => setSheet({ kind: 'config' })} />
+        )
+      }
+    />
+  )
 
-  const monthLedger = ledger
-    .filter((e) => e.month === month)
-    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
-
-  const paidInMonth = (pid: string) =>
-    round2(ledger.filter((e) => e.month === month && e.playerId === pid && e.amount > 0).reduce((a, e) => a + e.amount, 0))
-  const consumedInMonth = (pid: string) =>
-    round2(-ledger.filter((e) => e.month === month && e.playerId === pid && e.amount < 0).reduce((a, e) => a + e.amount, 0)) || 0
-
-  const saveCost = async () => {
-    const cost = Number(costInput) || 0
-    await data.saveAbonoMonth(
-      abonoMonth ? { ...abonoMonth, cost } : { id: newId(), month, cost, memberIds: [], pairs: [] },
+  if (players.length === 0) {
+    return (
+      <main className="page">
+        {header}
+        <EmptyState
+          icon={Wallet}
+          title="Todavía no hay jugadores"
+          action={
+            <Button variant="primary" onClick={() => navigate('/perfil/jugadores')}>
+              Agregar jugadores
+            </Button>
+          }
+        />
+      </main>
     )
-    setEditingCost(false)
   }
 
-  const toggleMember = async (pid: string) => {
-    const m = abonoMonth ?? { id: newId(), month, cost: 0, memberIds: [], pairs: [] }
-    const memberIds = m.memberIds.includes(pid)
-      ? m.memberIds.filter((x) => x !== pid)
-      : [...m.memberIds, pid]
-    // si sale un abonado, sus parejas fijas dejan de valer
-    const pairs = m.pairs.filter((p) => p.every((id) => memberIds.includes(id)))
-    await data.saveAbonoMonth({ ...m, memberIds, pairs })
-  }
-
-  const [pairDraft, setPairDraft] = useState<string[]>([])
-  const togglePairPick = async (pid: string) => {
-    if (!abonoMonth) return
-    if (pairDraft.includes(pid)) {
-      setPairDraft(pairDraft.filter((x) => x !== pid))
-      return
-    }
-    const next = [...pairDraft, pid]
-    if (next.length === 2) {
-      await data.saveAbonoMonth({ ...abonoMonth, pairs: [...abonoMonth.pairs, [next[0], next[1]]] })
-      setPairDraft([])
-    } else {
-      setPairDraft(next)
-    }
-  }
-  const removePair = async (idx: number) => {
-    if (!abonoMonth) return
-    await data.saveAbonoMonth({ ...abonoMonth, pairs: abonoMonth.pairs.filter((_, i) => i !== idx) })
-  }
-
-  const registerPay = async (pid: string) => {
-    const amount = Number(payAmount)
-    if (!amount || amount <= 0) return
-    await data.registerPayment(pid, amount, month)
-    setPayingId(null)
-    setPayAmount('')
-  }
+  const copyDraft = m.copyDraft
+  const pct = m.target > 0 ? Math.min(100, (m.pool.cobrado / m.target) * 100) : 0
+  const creditEvent = sheet?.kind === 'credit' ? events.find((e) => e.id === sheet.eventId) : undefined
 
   return (
-    <main>
-      <h1>Plata</h1>
+    <main className="page">
+      {header}
 
-      {/* selector de mes: el actual es el del próximo jueves; el resto, historia */}
-      <div className="row spread" style={{ marginBottom: 4 }}>
-        <button className="small" onClick={() => setMonth(shiftMonth(month, -1))}>
-          ←
-        </button>
-        <span style={{ fontWeight: 700 }}>{fmtMonth(month)}</span>
-        <button className="small" onClick={() => setMonth(shiftMonth(month, 1))}>
-          →
-        </button>
-      </div>
-      {month < currentMonth() && (
-        <p className="tiny" style={{ textAlign: 'center', marginTop: 0 }}>
-          📅 Mes cerrado (historia)
-        </p>
+      {/* tu cuenta */}
+      {me && (
+        <Card hero>
+          <div className="stack stack--sm">
+            <span className="plata-label">{month === base ? 'Tu cuenta' : `Tu cuenta · ${monthLabel}`}</span>
+            <BalanceAmount value={m.balance(me)} self />
+            <OweLine owe={oweLine(m, me, true)} />
+          </div>
+          <Button variant="primary" size="lg" block icon={Plus} onClick={() => setSheet({ kind: 'pay', pid: me })}>
+            Registrar pago
+          </Button>
+        </Card>
       )}
 
-      {/* estado del pozo */}
-      <div className="card">
-        <div className="row spread">
-          <h2 style={{ margin: 0 }}>El pozo del mes</h2>
-          {editingCost ? (
-            <span className="row" style={{ gap: 6 }}>
-              <input
-                type="number"
-                inputMode="numeric"
-                placeholder="Costo del abono"
-                value={costInput}
-                onChange={(e) => setCostInput(e.target.value)}
-                style={{ width: 130 }}
-              />
-              <button className="small primary" onClick={saveCost}>
-                OK
-              </button>
-            </span>
-          ) : (
-            <button
-              className="small ghost"
-              onClick={() => {
-                setCostInput(String(abonoMonth?.cost ?? ''))
-                setEditingCost(true)
-              }}
-            >
-              {abonoMonth?.cost ? `Abono: ${money(abonoMonth.cost)} ✏️` : '➕ Cargar costo del abono'}
-            </button>
-          )}
-        </div>
-        <div className="stat-grid" style={{ marginTop: 10 }}>
-          <div className="stat-tile">
-            <div className="v">{money(pool.cobrado)}</div>
-            <div className="k">Cobrado</div>
-          </div>
-          <div className="stat-tile">
-            <div className="v">{money(pool.consumido)}</div>
-            <div className="k">Consumido</div>
-          </div>
-          <div className="stat-tile">
-            <div className="v" style={{ color: pool.saldo >= 0 ? 'var(--accent)' : 'var(--red)' }}>
-              {money(pool.saldo)}
-            </div>
-            <div className="k">Saldo</div>
-          </div>
-        </div>
-        {/* borrar un mes cargado por error: solo admin y solo si no tuvo un peso */}
-        {abonoMonth && monthLedger.length === 0 && group?.role === 'admin' && (
-          <div style={{ marginTop: 10 }}>
-            {confirmDeleteMonth ? (
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <span className="tiny" style={{ flex: 1 }}>
-                  ¿Borrar la configuración de {fmtMonth(month)}? No tuvo movimientos.
-                </span>
-                <button
-                  className="small danger"
-                  onClick={async () => {
-                    await data.deleteAbonoMonth(abonoMonth.id)
-                    setConfirmDeleteMonth(false)
-                  }}
-                >
-                  Sí, borrar
-                </button>
-                <button className="small ghost" onClick={() => setConfirmDeleteMonth(false)}>
-                  No
-                </button>
-              </div>
-            ) : (
-              <button className="small ghost" onClick={() => setConfirmDeleteMonth(true)}>
-                🗑 Borrar este mes
-              </button>
-            )}
-          </div>
-        )}
-        {abonoMonth && nights > 0 && (
-          <p className="tiny" style={{ margin: '8px 0 0' }}>
-            {nights} fecha{nights === 1 ? '' : 's'} de abono este mes · la noche cuesta{' '}
-            {money(round2(abonoMonth.cost / nights))} · c/jugador {money(round2(abonoMonth.cost / nights / 4))}
-          </p>
-        )}
-      </div>
-
-      {/* abonados del mes */}
-      <h2>Abonados de {fmtMonth(month).split(' ')[0]}</h2>
-      <div className="card">
-        <p className="tiny" style={{ marginTop: 0 }}>
-          Tap para sumar/sacar del abono (puede cambiar mes a mes). Los abonados tienen prioridad de cupo y pagan
-          el aporte inicial.
-        </p>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {players
-            .filter((p) => p.active || abonoMonth?.memberIds.includes(p.id))
-            .map((p) => (
-              <button
-                key={p.id}
-                className={`small${abonoMonth?.memberIds.includes(p.id) ? ' primary' : ''}`}
-                onClick={() => toggleMember(p.id)}
-              >
-                {p.name}
-              </button>
-            ))}
-        </div>
-      </div>
-
-      {/* parejas fijas del mes (idea del grupo: se decide por WhatsApp, acá se configura) */}
-      {abonoMonth && abonoMonth.memberIds.length >= 4 && (
-        <>
-          <h2>Parejas del mes</h2>
-          <div className="card">
-            {abonoMonth.pairs.length === 0 && pairDraft.length === 0 && (
-              <p className="tiny" style={{ marginTop: 0 }}>
-                Mes <b>libre</b> (las parejas se eligen cada jueves). Si el grupo decidió jugar con parejas fijas
-                este mes, armalas tocando de a dos:
-              </p>
-            )}
-            {abonoMonth.pairs.map((pair, i) => (
-              <div className="row spread" key={i} style={{ padding: '4px 0' }}>
-                <span style={{ fontWeight: 650 }}>
-                  <span className="dot dot-a" style={{ marginRight: 6 }} />
-                  {pair.map((id) => names[id] ?? '?').join(' + ')}
-                </span>
-                <button className="small ghost" aria-label="Deshacer pareja" onClick={() => removePair(i)}>
-                  ✕
-                </button>
-              </div>
-            ))}
-            {(() => {
-              const paired = new Set(abonoMonth.pairs.flat())
-              const free = abonoMonth.memberIds.filter((id) => !paired.has(id))
-              if (free.length < 2 && pairDraft.length === 0) return null
-              return (
-                <div style={{ marginTop: 8 }}>
-                  {pairDraft.length === 1 && (
-                    <p className="tiny">Elegí el compañero de {names[pairDraft[0]] ?? '?'}:</p>
-                  )}
-                  <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                    {free.map((id) => (
-                      <button
-                        key={id}
-                        className={`small${pairDraft.includes(id) ? ' primary' : ''}`}
-                        onClick={() => togglePairPick(id)}
-                      >
-                        {names[id] ?? '?'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )
-            })()}
-            {abonoMonth.pairs.length > 0 && (
-              <p className="tiny" style={{ marginBottom: 0 }}>
-                Mes con <b>parejas fijas</b>: el jueves entran las 2 parejas completas que menos jugaron juntas; si
-                falta la mitad de una pareja, los sueltos completan por prioridad individual.
-              </p>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* cuentas por jugador */}
-      {rowIds.length > 0 && (
-        <>
-          <h2>Cuentas</h2>
-          <p className="tiny" style={{ marginTop: -4 }}>
-            La plata sigue al juego: se paga por noche jugada. El aporte del inicio del mes se ajusta solo con lo
-            que arrastrás del mes anterior. <Link to="/prioridad">Más info</Link>.
-          </p>
-          {rowIds.map((pid) => {
-            const bal = totalBalances[pid] ?? 0
-            const aporte = aportes[pid]
-            const paid = paidInMonth(pid)
-            const isMember = abonoMonth?.memberIds.includes(pid)
-            return (
-              <div className="card" key={pid}>
+      {/* el mes */}
+      {m.configured ? (
+        <Section title="El mes">
+          <Card>
+            <div className="stack">
+              <div className="stack stack--sm">
                 <div className="row spread">
-                  <span style={{ fontWeight: 650 }}>
-                    {names[pid] ?? '?'}
-                    {!isMember && (
-                      <span className="badge" style={{ marginLeft: 6 }}>
-                        invitado
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    style={{ fontWeight: 800, color: bal >= 0 ? 'var(--accent)' : 'var(--red)' }}
-                    title="Balance acumulado"
-                  >
-                    {bal >= 0 ? '+' : ''}
-                    {money(bal)}
+                  <span className="t-subhead">Pagado</span>
+                  <span className="num">
+                    <span className="t-strong">{money(m.pool.cobrado)}</span>
+                    <span className="t-footnote"> de {money(m.target)}</span>
                   </span>
                 </div>
-                <div className="tiny" style={{ marginTop: 4 }}>
-                  {isMember && aporte !== undefined && (
-                    <>Aporte sugerido: <b>{money(aporte)}</b> · </>
-                  )}
-                  pagó {money(paid)} · consumió {money(consumedInMonth(pid))} este mes
+                <div
+                  className="progress"
+                  role="progressbar"
+                  aria-label="Pagado"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(pct)}
+                >
+                  <div style={{ width: `${pct}%` }} />
                 </div>
-                {payingId === pid ? (
-                  <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      placeholder="Monto"
-                      value={payAmount}
-                      onChange={(e) => setPayAmount(e.target.value)}
-                      autoFocus
-                    />
-                    <button className="small primary" onClick={() => registerPay(pid)}>
-                      Registrar
-                    </button>
-                    <button className="small ghost" onClick={() => setPayingId(null)}>
-                      ✕
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    className="small"
-                    style={{ marginTop: 8 }}
-                    onClick={() => {
-                      setPayingId(pid)
-                      setPayAmount(aporte !== undefined && aporte > paid ? String(round2(aporte - paid)) : '')
-                    }}
-                  >
-                    💵 Registrar pago
-                  </button>
-                )}
               </div>
-            )
-          })}
-        </>
+              <div className="stat-row">
+                <Stat value={m.nights} label="Fechas" />
+                <Stat value={money(m.price)} label="La noche" />
+                {m.credit > 0 && <Stat value={money(m.credit)} label="A favor" tone="positive" />}
+              </div>
+              {m.prevCredit > 0 && (
+                <Notice info>
+                  El club cobra <span className="num">{money(m.target)}</span> ·{' '}
+                  <span className="num">{money(m.prevCredit)}</span> a favor de {prevLabel}
+                </Notice>
+              )}
+            </div>
+          </Card>
+        </Section>
+      ) : (
+        <Notice>
+          <div className="stack stack--sm">
+            <span className="t-strong">Falta configurar {monthLabel}</span>
+            <div className="row row--sm row--wrap">
+              <Button size="sm" onClick={() => setSheet({ kind: 'config' })}>
+                Configurar
+              </Button>
+              {copyDraft && (
+                <Button variant="tertiary" size="sm" onClick={() => setSheet({ kind: 'config', draft: copyDraft })}>
+                  Copiar de {prevLabel}
+                </Button>
+              )}
+            </div>
+          </div>
+        </Notice>
       )}
+
+      {/* turnos a favor */}
+      {m.pending.length > 0 && (
+        <Section title="Turnos a favor">
+          <Card flush>
+            <div className="list">
+              {m.pending.map((e) => (
+                <ListRow
+                  key={e.id}
+                  avatar
+                  leading={
+                    <span className="plata-leading plata-leading--positive">
+                      <Ticket size={20} strokeWidth={2} aria-hidden />
+                    </span>
+                  }
+                  title={fmtDay(e.date)}
+                  subtitle={`${e.venue || 'Suspendida'} · se descuenta en ${monthName(m.next)}`}
+                  trailing={<span className="plata-amount num t-positive">{money(m.price)}</span>}
+                  chevron
+                  onClick={() => setSheet({ kind: 'credit', eventId: e.id })}
+                />
+              ))}
+            </div>
+          </Card>
+        </Section>
+      )}
+
+      {/* jugadores */}
+      <Section title="Jugadores">
+        {m.rowIds.length > 0 ? (
+          <Card flush>
+            <div className="list">
+              {m.rowIds.map((pid) => (
+                <ListRow
+                  key={pid}
+                  avatar
+                  me={pid === me}
+                  leading={<Avatar id={pid} name={m.name(pid)} me={pid === me} />}
+                  title={
+                    <>
+                      {m.name(pid)}
+                      {m.abonoMonth && !m.isMember(pid) && (
+                        <span className="plata-tag">
+                          <Pill>Invitado</Pill>
+                        </span>
+                      )}
+                    </>
+                  }
+                  subtitle={
+                    <span className="num">
+                      Jugó {m.played(pid)} · Pagó {money(m.paid(pid))}
+                    </span>
+                  }
+                  trailing={<BalanceShort value={m.balance(pid)} />}
+                  onClick={() => setSheet({ kind: 'player', pid })}
+                />
+              ))}
+            </div>
+          </Card>
+        ) : (
+          <Card muted>
+            <EmptyState icon={Wallet} title={`Nada en ${monthLabel} todavía`} />
+          </Card>
+        )}
+      </Section>
 
       {/* movimientos */}
-      {monthLedger.length > 0 && (
-        <>
-          <h2 onClick={() => setShowLedger(!showLedger)} style={{ cursor: 'pointer' }}>
-            Movimientos del mes {showLedger ? '▾' : '▸'}
-          </h2>
-          {showLedger &&
-            monthLedger.map((e) => (
-              <div className="card row spread" key={e.id} style={{ padding: '9px 14px' }}>
-                <span className="tiny">
-                  {new Date(e.date + 'T12:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })} ·{' '}
-                  <b style={{ color: 'var(--ink)' }}>{names[e.playerId] ?? '?'}</b> ·{' '}
-                  {e.type === 'consumo' ? 'jugó' : e.type}
-                  {e.notes ? ` · ${e.notes}` : ''}
-                </span>
-                <span className="row" style={{ gap: 8 }}>
-                  <span style={{ fontWeight: 700, color: e.amount >= 0 ? 'var(--accent)' : 'var(--ink-2)' }}>
-                    {e.amount >= 0 ? '+' : ''}
-                    {money(e.amount)}
-                  </span>
-                  {e.type !== 'consumo' && (
-                    <button className="small ghost" aria-label="Eliminar" onClick={() => data.removeLedgerEntry(e.id)}>
-                      🗑
-                    </button>
-                  )}
-                </span>
-              </div>
-            ))}
-        </>
+      {m.monthLedger.length > 0 && (
+        <Card flush>
+          <ListRow
+            avatar
+            leading={
+              <span className="plata-leading">
+                <ReceiptText size={20} strokeWidth={2} aria-hidden />
+              </span>
+            }
+            title="Movimientos"
+            subtitle={`${m.monthLedger.length} en ${monthLabel}`}
+            chevron
+            onClick={() => setSheet({ kind: 'movs' })}
+          />
+        </Card>
       )}
+
+      {/* paneles */}
+      {sheet?.kind === 'pay' && (
+        <PaymentSheet
+          model={m}
+          initialPid={sheet.pid}
+          onClose={() => setSheet(sheet.back ?? null)}
+          onSaved={() => setSheet(sheet.back ?? null)}
+        />
+      )}
+      {sheet?.kind === 'player' && (
+        <PlayerSheet
+          model={m}
+          pid={sheet.pid}
+          onClose={close}
+          onPay={() => setSheet({ kind: 'pay', pid: sheet.pid, back: sheet })}
+        />
+      )}
+      {sheet?.kind === 'movs' && <MovementsSheet model={m} onClose={close} />}
+      {sheet?.kind === 'config' && <ConfigSheet model={m} draft={sheet.draft} onClose={close} />}
+      {creditEvent && <CreditSheet model={m} event={creditEvent} onClose={close} />}
     </main>
   )
 }

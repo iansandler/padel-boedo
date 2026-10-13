@@ -8,7 +8,7 @@ import type {
   SetScore,
   Signup,
 } from '../lib/types'
-import type { GroupData, GroupInfo, Store } from './store'
+import type { EventPatch, GroupData, GroupInfo, Store } from './store'
 
 // Filas tal como viven en Postgres (ver supabase/schema-v2..v4.sql)
 type PlayerRow = {
@@ -32,6 +32,7 @@ type MatchRow = {
   sets: SetScore[]
   notes: string | null
   created_at: string
+  event_id?: string | null // v9
 }
 type GroupRow = { id: string; name: string; abono_weekday: number | null; abono_cupos: number }
 type EventRow = {
@@ -46,6 +47,11 @@ type EventRow = {
   pairs: [string, string][]
   notes: string | null
   created_at: string
+  // v9
+  turno?: 'a_favor' | 'perdido' | null
+  venue?: string | null
+  play_date?: string | null
+  recovers?: string | null
 }
 type SignupRow = {
   id: string
@@ -67,6 +73,52 @@ type LedgerRow = {
   notes: string | null
   created_at: string
 }
+// Fila de events para guardar. Sin v9 no se mandan las columnas nuevas (el
+// upsert fallaría y rompería TODO: auto-creación, parejas, cerrar la noche);
+// si la fecha usa algo de v9, se avisa con un error claro.
+export function eventRow(e: PadelEvent, groupId: string, hasV9: boolean): Record<string, unknown> {
+  const base = {
+    id: e.id,
+    group_id: groupId,
+    date: e.date,
+    kind: e.kind,
+    cupos: e.cupos,
+    status: e.status,
+    night_cost_override: e.nightCostOverride ?? null,
+    preassigned: e.preassigned,
+    pairs: e.pairs,
+    notes: e.notes ?? null,
+    created_at: e.createdAt,
+  }
+  if (hasV9) {
+    return {
+      ...base,
+      turno: e.turno ?? null,
+      venue: e.venue ?? null,
+      play_date: e.playDate ?? null,
+      recovers: e.recovers ?? null,
+    }
+  }
+  // turno perdido + cancelada = lo mismo que una cancelada vieja: no necesita v9
+  const legacyLost = e.status === 'cancelada' && e.turno === 'perdido'
+  if ((e.turno && !legacyLost) || e.venue || e.playDate || e.recovers) throw new Error('falta_sql_v9')
+  return base
+}
+
+// PostgREST devuelve hasta 1000 filas por pedido: se pagina para no perder
+// inscripciones o pagos viejos cuando la historia crezca.
+const PAGE = 1000
+type Page<T> = { data: T[] | null; error: { message: string } | null }
+async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<Page<T>>): Promise<Page<T>> {
+  const out: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1)
+    if (error) return { data: null, error }
+    out.push(...(data ?? []))
+    if (!data || data.length < PAGE) return { data: out, error: null }
+  }
+}
+
 function toGroupInfo(g: GroupRow, role: 'admin' | 'member'): GroupInfo {
   return {
     id: g.id,
@@ -133,21 +185,30 @@ export class SupabaseStore implements Store {
   }
 
   async setAbonoConfig(groupId: string, weekday: number | null, cupos: number): Promise<void> {
-    const { error } = await this.client
+    const { data, error } = await this.client
       .from('groups')
       .update({ abono_weekday: weekday, abono_cupos: cupos })
       .eq('id', groupId)
+      .select('id')
     if (error) throw new Error(error.message)
+    // sin filas = la política no lo dejó (pre-v9 solo el admin puede): avisar en vez de "guardar" en falso
+    if (!data || data.length === 0) throw new Error('falta_sql_v9')
   }
 
   async load(groupId: string): Promise<GroupData> {
+    const all = <T,>(table: string, ...order: string[]) =>
+      fetchAll<T>((from, to) => {
+        let q = this.client.from(table).select('*').eq('group_id', groupId)
+        for (const col of [...order, 'id']) q = q.order(col)
+        return q.range(from, to) as unknown as PromiseLike<Page<T>>
+      })
     const [players, matches, events, signups, months, ledger, votes] = await Promise.all([
-      this.client.from('players').select('*').eq('group_id', groupId).order('created_at'),
-      this.client.from('matches').select('*').eq('group_id', groupId).order('date').order('created_at'),
-      this.client.from('events').select('*').eq('group_id', groupId).order('date'),
-      this.client.from('signups').select('*').eq('group_id', groupId).order('created_at'),
-      this.client.from('abono_months').select('*').eq('group_id', groupId).order('month'),
-      this.client.from('ledger').select('*').eq('group_id', groupId).order('date').order('created_at'),
+      all<PlayerRow>('players', 'created_at'),
+      all<MatchRow>('matches', 'date', 'created_at'),
+      all<EventRow>('events', 'date'),
+      all<SignupRow>('signups', 'created_at'),
+      all<AbonoMonthRow>('abono_months', 'month'),
+      all<LedgerRow>('ledger', 'date', 'created_at'),
       this.client.rpc('night_votes_summary'),
     ])
     for (const r of [players, matches, events, signups, months, ledger]) {
@@ -176,6 +237,7 @@ export class SupabaseStore implements Store {
         sets: r.sets,
         notes: r.notes ?? undefined,
         createdAt: r.created_at,
+        eventId: r.event_id ?? undefined,
       })),
       events: (events.data as EventRow[]).map((r) => ({
         id: r.id,
@@ -183,11 +245,15 @@ export class SupabaseStore implements Store {
         kind: r.kind,
         cupos: r.cupos,
         status: r.status,
-        nightCostOverride: r.night_cost_override ?? undefined,
+        nightCostOverride: r.night_cost_override == null ? undefined : Number(r.night_cost_override),
         preassigned: r.preassigned ?? [],
         pairs: r.pairs ?? [],
         notes: r.notes ?? undefined,
         createdAt: r.created_at,
+        turno: r.turno ?? undefined,
+        venue: r.venue ?? undefined,
+        playDate: r.play_date ?? undefined,
+        recovers: r.recovers ?? undefined,
       })),
       signups: (signups.data as SignupRow[]).map((r) => ({
         id: r.id,
@@ -268,6 +334,8 @@ export class SupabaseStore implements Store {
       sets: m.sets,
       notes: m.notes ?? null,
       created_at: m.createdAt,
+      // sin v9 el partido se vincula a su fecha por el día
+      ...(this.hasV9 ? { event_id: m.eventId ?? null } : {}),
     })
     if (error) throw new Error(error.message)
   }
@@ -278,19 +346,7 @@ export class SupabaseStore implements Store {
   }
 
   async saveEvent(e: PadelEvent, groupId: string) {
-    const { error } = await this.client.from('events').upsert({
-      id: e.id,
-      group_id: groupId,
-      date: e.date,
-      kind: e.kind,
-      cupos: e.cupos,
-      status: e.status,
-      night_cost_override: e.nightCostOverride ?? null,
-      preassigned: e.preassigned,
-      pairs: e.pairs,
-      notes: e.notes ?? null,
-      created_at: e.createdAt,
-    })
+    const { error } = await this.client.from('events').upsert(eventRow(e, groupId, this.hasV9))
     if (error) throw new Error(error.message)
   }
 
@@ -305,6 +361,38 @@ export class SupabaseStore implements Store {
       created_at: s.createdAt,
       cancelled_at: legacyCedio ? null : (s.cancelledAt ?? null),
     })
+    if (error) throw new Error(error.message)
+  }
+
+  async patchEvent(id: string, patch: EventPatch) {
+    const row: Record<string, unknown> = {}
+    if (patch.status !== undefined) row.status = patch.status
+    if (patch.cupos !== undefined) row.cupos = patch.cupos
+    if (patch.pairs !== undefined) row.pairs = patch.pairs
+    const v9: Record<string, unknown> = {}
+    if (patch.turno !== undefined) v9.turno = patch.turno
+    if (patch.venue !== undefined) v9.venue = patch.venue
+    if (patch.playDate !== undefined) v9.play_date = patch.playDate
+    if (this.hasV9) Object.assign(row, v9)
+    else {
+      // pre-v9: limpiar es no-op; un turno perdido de una cancelada se guarda como cancelada vieja
+      const legacyLost = patch.status === 'cancelada' && patch.turno === 'perdido'
+      const sets = Object.entries(v9).some(([k, v]) => v !== null && !(legacyLost && k === 'turno'))
+      if (sets) throw new Error('falta_sql_v9')
+    }
+    if (Object.keys(row).length === 0) return
+    const { data, error } = await this.client.from('events').update(row).eq('id', id).select('id')
+    if (error) throw new Error(error.message)
+    if (!data || data.length === 0) throw new Error('la fecha ya no existe')
+  }
+
+  async deleteEvent(id: string) {
+    const { error } = await this.client.from('events').delete().eq('id', id)
+    if (error) throw new Error(error.message)
+  }
+
+  async deleteSignup(id: string) {
+    const { error } = await this.client.from('signups').delete().eq('id', id)
     if (error) throw new Error(error.message)
   }
 

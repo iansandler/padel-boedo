@@ -7,15 +7,17 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // la app avisa "Nueva versión · Actualizar" en vez de cambiar sola en
+      // medio de una carga (ver components/UpdatePill.tsx)
+      registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Pádel Boedo',
         short_name: 'Pádel Boedo',
         description: 'El abono del jueves, organizado: cupos, parejas, plata y ranking',
         lang: 'es',
-        theme_color: '#0e131d',
-        background_color: '#0e131d',
+        theme_color: '#0b0f17',
+        background_color: '#0b0f17',
         display: 'standalone',
         start_url: '/',
         icons: [

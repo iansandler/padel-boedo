@@ -1,7 +1,10 @@
+import { joinNames } from '../lib/format'
 import type { MatchOption } from '../lib/matchmaker'
+import { Card, Pill, ProbabilityBar } from '../ui'
+import '../styles/ranking.css'
 
-// Tarjeta de una opción de partido sugerida: parejas, barra de probabilidad
-// y datos de contexto (equilibrio, repetición de parejas).
+// Una forma de armar el partido: las dos parejas, el pronóstico (barra y %)
+// y si las parejas ya jugaron juntas. `highlight` = la opción más pareja.
 export function MatchOptionCard({
   option,
   names,
@@ -15,45 +18,34 @@ export function MatchOptionCard({
 }) {
   const pctA = Math.round(option.pWinA * 100)
   const pctB = 100 - pctA
-  const teamName = (t: [string, string]) => `${names[t[0]] ?? '?'} + ${names[t[1]] ?? '?'}`
+  const pair = (t: [string, string]) => joinNames(t.map((id) => names[id] ?? '?'))
+  const repeats =
+    option.repeats === 0
+      ? 'Parejas nuevas'
+      : `Repetida ${option.repeats} ${option.repeats === 1 ? 'vez' : 'veces'}`
 
   return (
-    <div className={`card vs-card${highlight ? ' selected' : ''}`}>
-      {title && (
-        <div className="row spread" style={{ marginBottom: 6 }}>
-          <span className="tiny" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            {title}
-          </span>
-          {highlight && <span className="badge cal">Recomendado</span>}
+    <Card className={`rank-option${highlight ? ' rank-option--best' : ''}`}>
+      {(title || highlight) && (
+        <div className="rank-option__head">
+          <span className="rank-option__title">{title}</span>
+          {highlight && <Pill tone="accent">Más parejo</Pill>}
         </div>
       )}
-      <div className="row spread">
-        <span className="team">
-          <span className="dot dot-a" style={{ marginRight: 6 }} />
-          {teamName(option.teamA)}
-        </span>
+      <div className="rank-option__teams">
+        <div className="rank-option__team">
+          <span className="team-dot team-dot--a" aria-hidden />
+          <span className="grow truncate">{pair(option.teamA)}</span>
+          <span className="rank-option__pct num">{pctA}%</span>
+        </div>
+        <ProbabilityBar pA={option.pWinA} />
+        <div className="rank-option__team">
+          <span className="team-dot team-dot--b" aria-hidden />
+          <span className="grow truncate">{pair(option.teamB)}</span>
+          <span className="rank-option__pct num">{pctB}%</span>
+        </div>
       </div>
-      <div className="prob-bar" aria-hidden>
-        <div className="prob-a" style={{ width: `${pctA}%` }} />
-        <div className="prob-b" style={{ width: `${pctB}%` }} />
-      </div>
-      <div className="row spread">
-        <span className="team">
-          <span className="dot dot-b" style={{ marginRight: 6 }} />
-          {teamName(option.teamB)}
-        </span>
-      </div>
-      <div className="row spread" style={{ marginTop: 8 }}>
-        <span className="pct">
-          <span className="dot dot-a" /> {pctA}%
-        </span>
-        <span className="tiny">
-          {option.repeats === 0 ? 'parejas nuevas' : `parejas repetidas ${option.repeats}×`}
-        </span>
-        <span className="pct">
-          <span className="dot dot-b" /> {pctB}%
-        </span>
-      </div>
-    </div>
+      <span className="t-footnote">{repeats}</span>
+    </Card>
   )
 }

@@ -15,6 +15,16 @@ export type GroupInfo = {
   abonoCupos: number
 }
 
+/** campos de una fecha que se pueden cambiar sueltos; null = borrar el valor */
+export type EventPatch = {
+  status?: PadelEvent['status']
+  cupos?: number
+  pairs?: PadelEvent['pairs']
+  turno?: PadelEvent['turno'] | null
+  venue?: string | null
+  playDate?: string | null
+}
+
 export type VoteSummary = { eventId: string; playerId: string; avg: number; votes: number }
 
 export type GroupData = {
@@ -44,7 +54,13 @@ export interface Store {
   saveMatch(m: Match, groupId: string): Promise<void>
   deleteMatch(id: string): Promise<void>
   saveEvent(e: PadelEvent, groupId: string): Promise<void>
+  /** cambiar SOLO algunos campos de una fecha (nunca pisa lo que cambió otro dispositivo) */
+  patchEvent(id: string, patch: EventPatch): Promise<void>
+  /** borrar una fecha del abono creada por error (solo si no tiene inscripciones) */
+  deleteEvent(id: string): Promise<void>
   saveSignup(s: Signup, groupId: string): Promise<void>
+  /** salir de la lista de espera: la inscripción se borra (no penaliza ni suma) */
+  deleteSignup(id: string): Promise<void>
   saveAbonoMonth(m: AbonoMonth, groupId: string): Promise<void>
   /** borrar la config de un mes (solo tiene sentido si no tuvo movimientos) */
   deleteAbonoMonth(id: string): Promise<void>
@@ -54,4 +70,16 @@ export interface Store {
   /** nota de la noche (anónima, estadística pura): votar y ver mis votos */
   castNightVote(eventId: string, targetPlayerId: string, score: number): Promise<void>
   myNightVotes(eventId: string): Promise<{ playerId: string; score: number }[]>
+}
+
+/** aplica un parche a una fecha en memoria (null = quitar el valor) */
+export function applyEventPatch(e: PadelEvent, patch: EventPatch): PadelEvent {
+  const out: PadelEvent = { ...e }
+  if (patch.status !== undefined) out.status = patch.status
+  if (patch.cupos !== undefined) out.cupos = patch.cupos
+  if (patch.pairs !== undefined) out.pairs = patch.pairs
+  if (patch.turno !== undefined) out.turno = patch.turno ?? undefined
+  if (patch.venue !== undefined) out.venue = patch.venue ?? undefined
+  if (patch.playDate !== undefined) out.playDate = patch.playDate ?? undefined
+  return out
 }

@@ -16,6 +16,18 @@ type ToastState = { id: number; message: string } & ToastOptions
 
 type ToastContextValue = { show: (message: string, opts?: ToastOptions) => void }
 
+// Los paneles son <dialog> modales (capa superior del navegador): un toast
+// común quedaría tapado. Como popover se muestra en la capa superior, arriba
+// del panel abierto.
+function showInTopLayer(el: HTMLDivElement | null) {
+  if (!el || typeof el.showPopover !== 'function') return
+  try {
+    if (!el.matches(':popover-open')) el.showPopover()
+  } catch {
+    // navegador sin popover: queda como un toast fijo común
+  }
+}
+
 const ToastContext = createContext<ToastContextValue | null>(null)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -38,7 +50,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ show }}>
       {children}
       {toast && (
-        <div className={`toast toast-${toast.tone ?? 'ok'}`} role="status" aria-live="polite" key={toast.id}>
+        <div
+          ref={showInTopLayer}
+          popover="manual"
+          className={`toast toast-${toast.tone ?? 'ok'}`}
+          role="status"
+          aria-live="polite"
+          key={toast.id}
+        >
           <span>{toast.message}</span>
           {toast.action && (
             <button

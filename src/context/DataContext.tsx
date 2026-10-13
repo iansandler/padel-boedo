@@ -10,11 +10,10 @@ import {
   type ReactNode,
 } from 'react'
 import { addDays, atNoon, todayAR } from '../lib/dates'
-import { buildConsumos, newPayment, nightCost } from '../lib/money'
-import { playedFromMarks, resolveNightStatuses, type NightMark } from '../lib/night'
+import { effectiveLedger, newPayment } from '../lib/money'
+import { removalsFromMarks, resolveNightStatuses, type NightMark, type NightOutcome } from '../lib/night'
 import { computeAll } from '../lib/ratings'
 import {
-  monthOf,
   newId,
   type AbonoMonth,
   type ComputedState,
@@ -25,11 +24,31 @@ import {
   type Signup,
 } from '../lib/types'
 import { createStore, type GroupInfo } from '../store'
-import type { GroupData } from '../store/store'
+import { applyEventPatch, type EventPatch, type GroupData, type Store } from '../store/store'
 import { useAuth } from './AuthContext'
 
-const store = createStore()
-const ME_KEY = 'padel-boedo-me'
+// Toda escritura se cuenta: un refresco que arrancó antes de una escritura (o
+// mientras corre) se descarta, para no pisar con datos viejos lo recién guardado.
+let writeGen = 0
+let writesInFlight = 0
+const READS = new Set(['mode', 'listGroups', 'listClaimable', 'load', 'myNightVotes'])
+const store: Store = new Proxy(createStore(), {
+  get(target, prop, receiver) {
+    const value = Reflect.get(target, prop, receiver)
+    if (typeof value !== 'function' || READS.has(String(prop))) return value
+    return async (...args: unknown[]) => {
+      writeGen++
+      writesInFlight++
+      try {
+        return await value.apply(target, args)
+      } finally {
+        writesInFlight--
+      }
+    }
+  },
+})
+/** en este dispositivo: quién sos (para re-vincular solo si la sesión se pierde) */
+export const ME_KEY = 'padel-boedo-me'
 
 function emptyData(): GroupData {
   return { players: [], matches: [], events: [], signups: [], abonoMonths: [], ledger: [], voteSummary: [] }
@@ -51,6 +70,10 @@ export function upcomingDates(weekday: number, count: number, from: string = tod
 // minuto mientras está a la vista. Sin esto la PWA mostraba cupos de días atrás.
 const REFRESH_MIN_GAP_MS = 20_000
 const REFRESH_POLL_MS = 60_000
+const UNDO_WINDOW_MS = 15 * 60_000
+
+/** venue: string = se jugó en otra cancha · null = en el club · undefined = no tocar */
+export type NightCloseOptions = { venue?: string | null; aFavor?: boolean }
 
 type DataContextValue = {
   group: GroupInfo | null
@@ -83,10 +106,26 @@ type DataContextValue = {
   deleteMatch: (id: string) => Promise<void>
   // convocatorias
   saveEvent: (e: PadelEvent) => Promise<void>
+  /** cambiar solo algunos campos de una fecha (parejas, cupos, estado…) */
+  patchEvent: (id: string, patch: EventPatch) => Promise<void>
   signUp: (eventId: string, playerId: string) => Promise<void>
-  signDown: (eventId: string, playerId: string) => Promise<void>
+  /** baja = no puedo ir · cedio = le dejo mi lugar al primero en espera · salir = salgo de la espera */
+  signDown: (eventId: string, playerId: string, mode?: 'baja' | 'cedio' | 'salir') => Promise<Signup | undefined>
+  /** deshacer una baja/cesión/salida: vuelve a guardar la inscripción tal cual estaba */
+  restoreSignup: (s: Signup) => Promise<void>
+  /** qué pasó con una fecha: suspendida, otro día, reactivar */
+  resolveNight: (event: PadelEvent, outcome: NightOutcome) => Promise<void>
+  /** partido extra que usa el turno a favor de una fecha */
+  createRecovery: (source: PadelEvent, date: string) => Promise<void>
+  /** resultado del jueves: guarda el partido y cierra la noche en un paso */
+  saveNightResult: (
+    event: PadelEvent,
+    match: Match,
+    marks: Record<string, NightMark>,
+    opts?: NightCloseOptions,
+  ) => Promise<void>
   /** cerrar o corregir la noche con lo que cada uno marcó (nunca recalcula el cupo) */
-  finalizeNight: (event: PadelEvent, marks: Record<string, NightMark>) => Promise<void>
+  finalizeNight: (event: PadelEvent, marks: Record<string, NightMark>, opts?: NightCloseOptions) => Promise<void>
   /** relee todo del servidor sin pantalla de carga */
   refresh: () => Promise<void>
   // plata
@@ -189,10 +228,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const lastSync = useRef(0)
   const refreshing = useRef(false)
   const refresh = useCallback(async () => {
-    if (!group || refreshing.current) return
+    if (!group || refreshing.current || writesInFlight > 0) return
     refreshing.current = true
     try {
+      const gen = writeGen
       const d = await store.load(group.id)
+      if (gen !== writeGen || writesInFlight > 0) return // se escribió en el medio: reintenta el próximo
       lastSync.current = Date.now()
       setData(d)
       setError(null)
@@ -292,11 +333,31 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (weekday: number | null, cupos: number) => {
       const gid = requireGroup()
       await store.setAbonoConfig(gid, weekday, cupos)
+      const today = todayAR()
+      const future = data.events.filter((e) => e.kind === 'abono' && e.status === 'abierta' && e.date >= today)
+      const removed: string[] = []
+      for (const e of future) {
+        const signedUp = data.signups.some((s) => s.eventId === e.id)
+        // cambió el día: las fechas futuras del día viejo sin anotados se borran
+        if (weekday !== group?.abonoWeekday && atNoon(e.date).getDay() !== weekday && !signedUp) {
+          await store.deleteEvent(e.id)
+          removed.push(e.id)
+        } else if (e.cupos !== cupos) {
+          // cambió la cantidad de lugares: vale también para las fechas ya creadas
+          await store.patchEvent(e.id, { cupos })
+        }
+      }
+      setData((prev) => ({
+        ...prev,
+        events: prev.events
+          .filter((e) => !removed.includes(e.id))
+          .map((e) => (future.some((f) => f.id === e.id) && !removed.includes(e.id) ? { ...e, cupos } : e)),
+      }))
       ensuredEventsFor.current = null
       setGroup((g) => (g ? { ...g, abonoWeekday: weekday, abonoCupos: cupos } : g))
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [group],
+    [group, data.events, data.signups],
   )
 
   // ---------- jugadores y partidos ----------
@@ -373,6 +434,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [group],
   )
 
+  const patchEvent = useCallback(async (id: string, patch: EventPatch) => {
+    await store.patchEvent(id, patch)
+    setData((prev) => ({ ...prev, events: prev.events.map((x) => (x.id === id ? applyEventPatch(x, patch) : x)) }))
+  }, [])
+
   const persistSignup = useCallback(
     async (s: Signup) => {
       const gid = requireGroup()
@@ -391,9 +457,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (eventId: string, playerId: string) => {
       const existing = data.signups.find((s) => s.eventId === eventId && s.playerId === playerId)
       if (existing) {
-        // re-anotarse tras una baja: conserva el timestamp original (no se
-        // mejora el escalón del día bajándose y volviéndose a anotar)
-        await persistSignup({ ...existing, status: 'anotado', cancelledAt: undefined })
+        if (existing.status === 'anotado') return
+        // volver a anotarse: dentro de los 15 minutos es "deshacer" (recupera
+        // su lugar); después, va al final de la fila. Así bajarse y volver no
+        // borra la penalización ni conserva el lugar del lunes.
+        const recent = existing.cancelledAt && Date.now() - Date.parse(existing.cancelledAt) < UNDO_WINDOW_MS
+        const createdAt = recent ? existing.createdAt : new Date().toISOString()
+        await persistSignup({ ...existing, status: 'anotado', cancelledAt: undefined, createdAt })
         return
       }
       try {
@@ -417,43 +487,90 @@ export function DataProvider({ children }: { children: ReactNode }) {
   )
 
   const signDown = useCallback(
-    async (eventId: string, playerId: string) => {
+    async (eventId: string, playerId: string, mode: 'baja' | 'cedio' | 'salir' = 'baja') => {
       const existing = data.signups.find((s) => s.eventId === eventId && s.playerId === playerId)
-      if (!existing) return
-      await persistSignup({ ...existing, status: 'baja', cancelledAt: new Date().toISOString() })
+      if (!existing) return undefined
+      if (mode === 'salir') {
+        await store.deleteSignup(existing.id)
+        setData((prev) => ({ ...prev, signups: prev.signups.filter((x) => x.id !== existing.id) }))
+      } else {
+        await persistSignup({ ...existing, status: mode, cancelledAt: new Date().toISOString() })
+      }
+      return existing
     },
     [data.signups, persistSignup],
   )
 
-  // Cerrar (o corregir) la noche: lo que marcó cada uno + cargos (la plata
-  // sigue al juego). Parte SIEMPRE de las marcas explícitas, nunca del cupo
-  // recalculado (ver lib/night.ts).
+  const restoreSignup = useCallback((s: Signup) => persistSignup(s), [persistSignup])
+
+  // Cerrar (o corregir) la noche: lo que marcó cada uno. Parte SIEMPRE de
+  // las marcas explícitas, nunca del cupo recalculado (ver lib/night.ts).
+  // La plata no se escribe: los consumos se derivan de las noches jugadas.
   const finalizeNight = useCallback(
-    async (event: PadelEvent, marks: Record<string, NightMark>) => {
-      const gid = requireGroup()
+    async (event: PadelEvent, marks: Record<string, NightMark>, opts: NightCloseOptions = {}) => {
       const now = new Date().toISOString()
+      const patch: EventPatch = { status: 'jugada' }
+      if (opts.venue === null) Object.assign(patch, { venue: null, turno: null })
+      else if (opts.venue) Object.assign(patch, { venue: opts.venue, turno: opts.aFavor === false ? 'perdido' : 'a_favor' })
+      // primero la fecha: si falta el SQL v9, falla antes de tocar inscripciones
+      await patchEvent(event.id, patch)
+
       const eventSignups = data.signups.filter((x) => x.eventId === event.id)
-      const changes = resolveNightStatuses(event.id, eventSignups, marks, now)
-      for (const s of changes) await persistSignup(s)
-
-      const updated: PadelEvent = { ...event, status: 'jugada' }
-      await store.saveEvent(updated, gid)
-
-      const playedIds = playedFromMarks(marks)
-      await store.deleteLedgerByEvent(event.id)
-      const abonoMonth = data.abonoMonths.find((m) => m.month === monthOf(event.date))
-      const cost = nightCost(updated, abonoMonth, data.events)
-      const consumos = buildConsumos(updated, playedIds, cost, now)
-      await store.addLedger(consumos, gid)
-
-      setData((prev) => ({
-        ...prev,
-        events: prev.events.map((x) => (x.id === event.id ? updated : x)),
-        ledger: [...prev.ledger.filter((l) => !(l.eventId === event.id && l.type === 'consumo')), ...consumos],
-      }))
+      try {
+        for (const s of resolveNightStatuses(event.id, eventSignups, marks, now)) await persistSignup(s)
+        // "No estaba": esa inscripción no debería existir (neutro, como salir de la espera)
+        const removals = removalsFromMarks(eventSignups, marks)
+        for (const id of removals) await store.deleteSignup(id)
+        if (removals.length) setData((prev) => ({ ...prev, signups: prev.signups.filter((x) => !removals.includes(x.id)) }))
+      } catch (e) {
+        // otro dispositivo cambió estas inscripciones: releer para que el reintento parta de lo real
+        if (e instanceof Error && /duplicate key/i.test(e.message)) await refresh()
+        throw e
+      }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [group, data.signups, data.abonoMonths, data.events, persistSignup],
+    [data.signups, persistSignup, patchEvent, refresh],
+  )
+
+  const saveNightResult = useCallback(
+    async (event: PadelEvent, match: Match, marks: Record<string, NightMark>, opts?: NightCloseOptions) => {
+      // primero cerrar la noche (si falla, no queda un partido suelto que un
+      // reintento duplicaría); después el partido, siempre con el mismo id
+      await finalizeNight(event, marks, opts)
+      await saveMatch({ ...match, eventId: event.id })
+    },
+    [saveMatch, finalizeNight],
+  )
+
+  // Qué pasó con la fecha (suspendida / otro día / reactivar una suspendida)
+  const resolveNight = useCallback(
+    async (event: PadelEvent, outcome: NightOutcome) => {
+      switch (outcome.kind) {
+        case 'suspendida':
+          return patchEvent(event.id, { status: 'cancelada', turno: outcome.aFavor ? 'a_favor' : 'perdido' })
+        case 'otro_dia':
+          return patchEvent(event.id, { playDate: outcome.playDate === event.date ? null : outcome.playDate })
+        case 'reactivar':
+          return patchEvent(event.id, { status: 'abierta', turno: null, venue: null })
+      }
+    },
+    [patchEvent],
+  )
+
+  const createRecovery = useCallback(
+    async (source: PadelEvent, date: string) => {
+      await saveEvent({
+        id: newId(),
+        date,
+        kind: 'adhoc',
+        cupos: group?.abonoCupos ?? source.cupos,
+        status: 'abierta',
+        preassigned: [],
+        pairs: [],
+        createdAt: new Date().toISOString(),
+        recovers: source.id,
+      })
+    },
+    [group, saveEvent],
   )
 
   // ---------- plata ----------
@@ -501,6 +618,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   )
   const myNightVotes = useCallback((eventId: string) => store.myNightVotes(eventId), [])
 
+  // La plata que ve la app: pagos guardados + consumos derivados de las noches
+  const ledger = useMemo(
+    () => effectiveLedger(data.ledger, data.events, data.signups, data.abonoMonths),
+    [data.ledger, data.events, data.signups, data.abonoMonths],
+  )
+
   const value: DataContextValue = {
     group,
     groupsLoading,
@@ -514,7 +637,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     events: data.events,
     signups: data.signups,
     abonoMonths: data.abonoMonths,
-    ledger: data.ledger,
+    ledger,
     computed,
     loading,
     error,
@@ -527,8 +650,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     saveMatch,
     deleteMatch,
     saveEvent,
+    patchEvent,
     signUp,
     signDown,
+    restoreSignup,
+    resolveNight,
+    createRecovery,
+    saveNightResult,
     finalizeNight,
     refresh,
     saveAbonoMonth,

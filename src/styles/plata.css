@@ -1,0 +1,106 @@
+/* ============================================================
+   Plata (/plata): lo propio de la pantalla. Solo tokens.
+   ============================================================ */
+
+/* selector de mes bajo el título: ‹ Octubre 2026 › */
+.plata-month {
+  display: flex;
+  align-items: center;
+  margin-left: calc(-1 * var(--s-3));
+}
+
+.plata-month__label {
+  min-width: 9.5em;
+  text-align: center;
+  font-size: var(--fs-callout);
+  font-weight: 650;
+  color: var(--text-1);
+}
+
+/* rótulo chico (encabezado de grupo, "Tu cuenta") */
+.plata-label {
+  font-size: var(--fs-footnote);
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+/* cuenta grande: "A favor $12.000" */
+.plata-balance {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--s-2);
+}
+
+.plata-balance__word {
+  font-size: var(--fs-title-3);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+/* "Te toca poner $8.000" */
+.plata-owe {
+  font-size: var(--fs-callout);
+  color: var(--text-2);
+}
+
+.plata-owe strong {
+  color: var(--text-1);
+  font-weight: 750;
+}
+
+/* montos al final de una fila */
+.plata-amount {
+  font-weight: 650;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.plata-amount.t-positive {
+  color: var(--positive);
+}
+
+.plata-amount.t-negative {
+  color: var(--negative);
+}
+
+/* ícono redondo a la izquierda de una fila (mismo tamaño que un avatar) */
+.plata-leading {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.plata-leading--positive {
+  background: var(--positive-soft);
+  color: var(--positive);
+}
+
+/* lista dentro de un panel (el panel ya es surface-1) */
+.plata-box {
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+/* "Invitado" al lado del nombre */
+.plata-tag {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: var(--s-2);
+}
+
+/* botón de ícono pegado al borde derecho de una fila */
+.plata-row-action {
+  margin-right: calc(-1 * var(--s-3));
+}
+
+.btn.plata-danger-text {
+  color: var(--negative);
+}

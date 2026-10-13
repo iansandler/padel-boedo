@@ -1,27 +1,25 @@
+import { CalendarDays, CircleUserRound, Trophy, Wallet, type LucideIcon } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router-dom'
 
-const tabs = [
-  { to: '/', icon: '📅', label: 'Fechas' },
-  { to: '/ranking', icon: '🏆', label: 'Ranking' },
-  { to: '/partidos', icon: '🎾', label: 'Partidos' },
-  { to: '/armar', icon: '⚖️', label: 'Armar' },
-  { to: '/plata', icon: '💰', label: 'Plata' },
+// 4 pestañas: jugar (el jueves), competir, pagar y "yo".
+const tabs: { to: string; icon: LucideIcon; label: string; match: string[] }[] = [
+  { to: '/', icon: CalendarDays, label: 'Jueves', match: ['/', '/fecha'] },
+  { to: '/ranking', icon: Trophy, label: 'Ranking', match: ['/ranking', '/jugador', '/partido', '/armar'] },
+  { to: '/plata', icon: Wallet, label: 'Plata', match: ['/plata'] },
+  { to: '/perfil', icon: CircleUserRound, label: 'Perfil', match: ['/perfil', '/reglas', '/guia', '/privacidad'] },
 ]
 
-export function BottomNav() {
-  const location = useLocation()
-  const isPartidos = location.pathname.startsWith('/cargar') || location.pathname.startsWith('/partidos')
+export function BottomNav({ dots = {} }: { dots?: Record<string, boolean> }) {
+  const { pathname } = useLocation()
+  const isActive = (t: (typeof tabs)[number]) =>
+    t.match.some((m) => (m === '/' ? pathname === '/' : pathname === m || pathname.startsWith(m + '/')))
   return (
-    <nav className="bottom-nav">
+    <nav className="bottom-nav" aria-label="Secciones">
       {tabs.map((t) => (
-        <NavLink
-          key={t.to}
-          to={t.to}
-          end={t.to === '/'}
-          className={({ isActive }) => (isActive || (t.to === '/partidos' && isPartidos) ? 'active' : '')}
-        >
-          <span className="icon" aria-hidden>
-            {t.icon}
+        <NavLink key={t.to} to={t.to} className={`bottom-nav__item${isActive(t) ? ' active' : ''}`} end>
+          <span className="bottom-nav__icon">
+            <t.icon size={22} strokeWidth={isActive(t) ? 2.3 : 2} aria-hidden />
+            {dots[t.to] && <span className="bottom-nav__dot" aria-label="Pendiente" />}
           </span>
           {t.label}
         </NavLink>

@@ -1,0 +1,382 @@
+/* ============================================================
+   Área Ranking: tabla, partidos, jugador, armar parejas y carga
+   de partido. Solo tokens; todo con prefijo .rank-
+   ============================================================ */
+
+/* ---------- tabla ---------- */
+.rank-pos {
+  width: 24px;
+  flex: none;
+  text-align: center;
+  font-size: var(--fs-callout);
+  font-weight: 750;
+  color: var(--text-3);
+}
+
+.rank-pos--1 {
+  color: var(--gold);
+}
+
+.rank-pos--2 {
+  color: var(--silver);
+}
+
+.rank-pos--3 {
+  color: var(--bronze);
+}
+
+/* separadores alineados al texto: posición + avatar */
+.rank-list > .list-row + .list-row::before,
+.rank-list > .rank-rest::before,
+.rank-rest > .list-row + .list-row::before {
+  left: calc(var(--s-4) + 24px + var(--s-3) + 40px + var(--s-3));
+}
+
+.rank-rest {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.rank-rest::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 1px solid var(--separator);
+}
+
+.rank-rest > .list-row {
+  opacity: 0.6;
+}
+
+.rank-more-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+/* nombre + pill (provisorio) en una línea, el nombre se corta */
+.rank-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.rank-name > .pill {
+  flex: none;
+}
+
+.rank-pts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.rank-trend {
+  font-size: var(--fs-caption);
+  font-weight: 650;
+}
+
+.rank-streak {
+  color: var(--warning);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.rank-streak--cold {
+  color: var(--info);
+}
+
+.rank-streak svg {
+  vertical-align: -1px;
+  margin-right: 2px;
+}
+
+/* tarjeta "Tu posición" (toda la tarjeta lleva a mi perfil) */
+a.card.rank-me {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  color: inherit;
+  transition: transform var(--dur-1) var(--ease);
+}
+
+a.card.rank-me:active {
+  transform: scale(0.99);
+}
+
+.rank-me__pts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* ---------- partidos ---------- */
+.rank-match {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.rank-match__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 calc(-1 * var(--s-3)) calc(-1 * var(--s-3)) 0;
+}
+
+/* ---------- jugador ---------- */
+.stat-row.rank-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  row-gap: var(--s-5);
+}
+
+.rank-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+/* ---------- gráfico de evolución ---------- */
+.rank-chart {
+  position: relative;
+  min-height: 160px;
+}
+
+.rank-chart svg {
+  display: block;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.rank-chart__area {
+  fill: var(--accent-soft);
+  stroke: none;
+}
+
+.rank-chart__line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.rank-chart__base {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.rank-chart__dot {
+  fill: var(--accent);
+  stroke: var(--surface-1);
+  stroke-width: 2;
+}
+
+.rank-chart__guide {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.rank-chart__label {
+  font-size: var(--fs-caption);
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-chart__label--strong {
+  fill: var(--text-1);
+  font-weight: 650;
+}
+
+/* ---------- armar parejas ---------- */
+.rank-chip__pts {
+  color: var(--text-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip[aria-pressed='true'] .rank-chip__pts {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.card.rank-option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  border: 1px solid transparent;
+}
+
+.card.rank-option--best {
+  border-color: var(--accent);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-1);
+}
+
+.rank-option__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: 22px;
+}
+
+.rank-option__title {
+  font-size: var(--fs-footnote);
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.rank-option__teams {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.rank-option__team {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 600;
+}
+
+.rank-option__pct {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- cargar partido ---------- */
+.rank-pair {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.rank-pair__label {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--fs-footnote);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.rank-pair__slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.rank-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 56px;
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease);
+}
+
+.rank-slot:active {
+  background: var(--surface-3);
+}
+
+.rank-slot--empty {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text-3);
+}
+
+.rank-vs {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.rank-vs__line {
+  flex: 1;
+  border-top: 1px solid var(--separator);
+}
+
+.rank-vs .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rank-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-1);
+}
+
+.rank-picker__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 84px;
+  padding: var(--s-2) var(--s-1);
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--fs-footnote);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease);
+}
+
+.rank-picker__item:active {
+  background: var(--surface-3);
+}
+
+.rank-picker__item > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn.rank-danger {
+  color: var(--negative);
+}
+
+/* pantalla de "guardado" */
+.rank-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--s-2);
+  padding-top: calc(var(--s-10) + env(safe-area-inset-top));
+}
+
+.rank-done__icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: var(--s-2);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}

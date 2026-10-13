@@ -25,6 +25,7 @@ export type Match = {
   sets: SetScore[]
   notes?: string
   createdAt: string // ISO, desempata partidos del mismo día
+  eventId?: string // la fecha del abono a la que pertenece (schema v9)
 }
 
 export type Rating = {
@@ -98,9 +99,14 @@ export type EventStatus = 'abierta' | 'confirmada' | 'jugada' | 'cancelada'
 
 export type Pair = [string, string]
 
+// Qué pasó con el turno del club cuando la fecha no se jugó en el abono:
+// a_favor = queda a favor del mes siguiente (o de un partido extra)
+// perdido = se pagó y se perdió (lo absorben las otras noches del mes)
+export type TurnoOutcome = 'a_favor' | 'perdido'
+
 export type PadelEvent = {
   id: string
-  date: string // YYYY-MM-DD
+  date: string // YYYY-MM-DD — el "slot" del jueves: NUNCA cambia (ver playDate)
   kind: EventKind
   cupos: number
   status: EventStatus
@@ -109,6 +115,15 @@ export type PadelEvent = {
   pairs: Pair[] // las parejas del jueves: [[a1,a2],[b1,b2]]
   notes?: string
   createdAt: string
+  turno?: TurnoOutcome
+  venue?: string // se jugó en otra cancha (pagaron aparte)
+  playDate?: string // se pasó a otro día
+  recovers?: string // partido extra que usa el turno a favor de esta fecha (id)
+}
+
+/** el día en que realmente se juega */
+export function effectiveDate(e: PadelEvent): string {
+  return e.playDate ?? e.date
 }
 
 // cedio = estaba adentro y le dejó el lugar al primero en espera (cuenta como
