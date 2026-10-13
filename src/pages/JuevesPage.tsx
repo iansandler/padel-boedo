@@ -2,7 +2,6 @@ import { Info } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { NightCard, type NightCardMode } from '../components/night/NightCard'
-import { useShareNudge } from '../components/night/ShareNudge'
 import { nightLineup, teamName } from '../components/night/useNight'
 import { useData } from '../context/DataContext'
 import { dayDiff, shiftMonth, todayAR } from '../lib/dates'
@@ -24,7 +23,7 @@ import {
 } from '../ui'
 import '../styles/night.css'
 
-// Jueves: la próxima fecha SIEMPRE primero (es a lo que se entra: anotarse y
+// Registro: la próxima fecha SIEMPRE primero (es a lo que se entra: anotarse y
 // ver si juego). Arriba, como franja, una noche que jugué y nadie cerró; la
 // última jugada, chica, debajo. Las sin cerrar de otros, al final en lista.
 // En las listas el título es el dato (estado, quiénes, ganadores): el día ya
@@ -53,13 +52,11 @@ export function JuevesPage() {
   const names = Object.fromEntries(players.map((p) => [p.id, p.name]))
   const next = nextNight(events, today)
   const last = lastNight(events, today)
-  // el aviso para el grupo (hook: antes del return de abajo); va en la tarjeta de su fecha
-  const { nudge, done } = useShareNudge(next, last)
 
   if (group?.abonoWeekday == null) {
     return (
       <main className="page">
-        <PageHeader title="Jueves" />
+        <PageHeader title="Registro" />
         <EmptyState
           title="Elegí el día del abono"
           body="Las fechas se crean solas."
@@ -81,6 +78,7 @@ export function JuevesPage() {
     nightLineup(e, data).lineup.cupo.includes(myPlayerId)
   const strips = allPending.filter(iPlayed)
   const otherPending = allPending.filter((e) => !strips.includes(e))
+  const withResult = otherPending.filter((e) => matchesOfNight(e, matches).length > 0)
   const newStrips = strips.filter((e) => !stripIds.includes(e.id))
   if (newStrips.length > 0) setStripIds([...stripIds, ...newStrips.map((e) => e.id)])
 
@@ -121,7 +119,7 @@ export function JuevesPage() {
   return (
     <main className="page">
       <PageHeader
-        title="Jueves"
+        title="Registro"
         subtitle={group.name}
         actions={<IconButton icon={Info} label="Reglas" onClick={() => navigate('/reglas')} />}
       />
@@ -143,24 +141,26 @@ export function JuevesPage() {
         </Notice>
       )}
 
-      {/* el aviso para el grupo: "resultado" cae en la última (chica), los otros en la próxima */}
+      {/* avisar al grupo: el ícono de compartir de cada tarjeta y los "Avisar" de cada acción */}
       {cards.map(({ event, mode }) => (
-        <NightCard
-          key={event.id}
-          event={event}
-          mode={mode}
-          nudge={nudge && nudge.event.id === event.id ? nudge.type : undefined}
-          onNudgeDone={done}
-        />
+        <NightCard key={event.id} event={event} mode={mode} />
       ))}
 
+      {/* una noche con el partido ya cargado no "falta el resultado": falta
+          confirmar quién jugó (las que el partido explica se cierran solas) */}
       {otherPending.length > 0 && (
-        <Section title="Falta el resultado">
+        <Section title={withResult.length > 0 ? 'Sin cerrar' : 'Falta el resultado'}>
           <Card flush>
             <div className="list">
               {otherPending.map((e) => {
                 const day = effectiveDate(e)
                 const who = joinNames(nightLineup(e, data).lineup.cupo.map((id) => names[id] ?? '?'))
+                // con el título "Falta el resultado" cada fila no lo repite
+                const state = withResult.includes(e)
+                  ? 'Falta confirmar'
+                  : withResult.length > 0
+                    ? 'Falta el resultado'
+                    : undefined
                 return (
                   <ListRow
                     key={e.id}
@@ -172,6 +172,7 @@ export function JuevesPage() {
                         {who || dayName(e)}
                       </>
                     }
+                    subtitle={state}
                     chevron
                     to={`/fecha/${e.date}`}
                   />

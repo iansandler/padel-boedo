@@ -11,6 +11,7 @@ export function PrivacidadPage() {
         <Bullets
           items={[
             'Tu nombre y tu email.',
+            'Tu foto de perfil, si alguien del grupo la carga.',
             'Inscripciones, resultados, votos y pagos del grupo.',
             'En este dispositivo: tu sesión y tu email, para entrar sin claves.',
           ]}
@@ -21,6 +22,8 @@ export function PrivacidadPage() {
         <Bullets
           items={[
             'En Supabase, con acceso solo para los miembros del grupo.',
+            // el bucket de fotos es público (schema-v10): no prometer más que eso
+            'Salvo las fotos: son públicas, se pueden ver sin entrar a la app.',
             'Solo para organizar el grupo.',
           ]}
         />
@@ -31,7 +34,8 @@ export function PrivacidadPage() {
           items={[
             'Sin publicidad ni rastreo.',
             'No vendemos ni compartimos tus datos.',
-            'No usamos tus contactos, ubicación ni cámara.',
+            // la foto la elige cada uno desde el teléfono: la app no abre la cámara ni lee contactos
+            'No accedemos a tus contactos, ubicación ni cámara.',
           ]}
         />
       </InfoCard>
@@ -40,8 +44,11 @@ export function PrivacidadPage() {
         <Bullets
           items={[
             '“Salir de este dispositivo” borra tu sesión y tu email de ahí.',
+            // "sacar" la quita del perfil; el archivo (y los de fotos anteriores) sigue guardado
+            'Cualquiera del grupo puede cambiar o sacar la foto de un perfil (Perfil › Jugadores).',
             <>
-              Para borrar tus datos, pedíselo a Ian: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
+              Para borrar tus datos, fotos anteriores incluidas, pedíselo a Ian:{' '}
+              <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
             </>,
           ]}
         />

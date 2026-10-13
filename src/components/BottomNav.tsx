@@ -1,9 +1,9 @@
 import { CalendarDays, CircleUserRound, Trophy, Wallet, type LucideIcon } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router-dom'
 
-// 4 pestañas: jugar (el jueves), competir, pagar y "yo".
+// 4 pestañas: el registro de las fechas (anotarse, resultados), competir, pagar y "yo".
 const tabs: { to: string; icon: LucideIcon; label: string; match: string[] }[] = [
-  { to: '/', icon: CalendarDays, label: 'Jueves', match: ['/', '/fecha'] },
+  { to: '/', icon: CalendarDays, label: 'Registro', match: ['/', '/fecha'] },
   { to: '/ranking', icon: Trophy, label: 'Ranking', match: ['/ranking', '/jugador', '/partido', '/armar'] },
   { to: '/plata', icon: Wallet, label: 'Plata', match: ['/plata'] },
   { to: '/perfil', icon: CircleUserRound, label: 'Perfil', match: ['/perfil', '/reglas', '/guia', '/privacidad'] },

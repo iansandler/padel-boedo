@@ -1,3 +1,5 @@
+import { MIN_TOGETHER } from '../lib/analysis'
+import { BADGE_TITLE, MIN_PRESENTE, MIN_RACHA } from '../lib/badges'
 import { AVAILABILITY } from '../lib/priority'
 import { Bullets, InfoCard, InfoPage } from './perfil/InfoPage'
 
@@ -78,7 +80,10 @@ export function ReglasPage() {
             'Cada set cuenta: un 6‑0 mueve más que un 7‑6.',
             'Ganarle a mejores suma más. Las sorpresas mueven más.',
             'Rotar parejas hace el ranking más preciso.',
-            'Con pocos partidos, tus puntos todavía se acomodan: jugar más los afina.',
+            // la misma palabra que se ve en la tabla y al armar parejas
+            'Calibrando: con pocos partidos, los puntos todavía se mueven. Jugar más los afina.',
+            `Insignias: ${BADGE_TITLE.racha} (más partidos ganados seguidos, desde ${MIN_RACHA}), ${BADGE_TITLE.presente} (más fechas seguidas jugadas, desde ${MIN_PRESENTE}) y ${BADGE_TITLE.dupla} (la pareja que más gana junta, desde ${MIN_TOGETHER} partidos).`,
+            'Las insignias son de hoy: se pierden si se corta la racha o alguien te pasa. Si hay empate, se comparten.',
             'El pronóstico usa los puntos.',
             'Al armar, la app sugiere el partido más parejo.',
           ]}

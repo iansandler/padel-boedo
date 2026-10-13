@@ -1,4 +1,4 @@
-export { Avatar, AvatarStack, EmptyAvatar, initials } from './Avatar'
+export { Avatar, AvatarPhotos, AvatarStack, EmptyAvatar, initials } from './Avatar'
 export { Button, IconButton } from './Button'
 export {
   Card,

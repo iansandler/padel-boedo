@@ -1,4 +1,4 @@
-/* Pantalla del jueves y sus paneles (src/components/night).
+/* Pantalla Registro (las fechas) y sus paneles (src/components/night).
    Solo tokens: colores, pesos y radios salen de tokens.css (ver DESIGN.md). */
 
 /* ---------- encabezado de la tarjeta ---------- */
@@ -66,28 +66,6 @@
 
 .night-strip__sub {
   font-size: var(--fs-footnote);
-  color: var(--text-3);
-}
-
-/* ---------- aviso "Para el grupo": última línea de la tarjeta, discreto ---------- */
-.night-nudge {
-  display: flex;
-  align-items: center;
-  gap: var(--s-1);
-  padding-top: var(--s-3);
-  border-top: 1px solid var(--separator);
-  font-size: var(--fs-subhead);
-  color: var(--text-2);
-}
-
-.night-nudge__text {
-  flex: 1;
-  min-width: 0;
-}
-
-/* toque de 44 sin agrandar la línea; la X alineada al borde (como compartir y ⋯) */
-.night-nudge .icon-btn {
-  margin: -4px -10px -4px 0;
   color: var(--text-3);
 }
 

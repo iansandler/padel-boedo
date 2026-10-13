@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useData } from '../../context/DataContext'
 import { shiftMonth, todayAR } from '../../lib/dates'
-import { monthName } from '../../lib/format'
+import { monthName, joinNames } from '../../lib/format'
 import { suggestFor4 } from '../../lib/matchmaker'
 import { turnPrice } from '../../lib/money'
 import { matchesOfNight, nightPhase, type NightPhase } from '../../lib/night'
@@ -59,7 +59,7 @@ type NightData = Pick<
   'events' | 'signups' | 'players' | 'matches' | 'abonoMonths' | 'computed' | 'myPlayerId'
 >
 
-/** la fila de prioridad de una fecha (Jueves la usa para saber quién jugó una noche sin cerrar) */
+/** la fila de prioridad de una fecha (Registro la usa para saber quién jugó una noche sin cerrar) */
 export function nightLineup(event: PadelEvent, d: NightData) {
   const { events, signups, players, abonoMonths, computed } = d
   const eventSignups = signups.filter((s) => s.eventId === event.id)
@@ -232,9 +232,23 @@ export function recoveryOf(event: PadelEvent, events: PadelEvent[]): PadelEvent 
   return events.find((e) => e.recovers === event.id && e.status !== 'cancelada')
 }
 
-/** las 3 formas de armar parejas con 4 jugadores, la más pareja primero */
-export function pairOptions(ids: string[], computed: ReturnType<typeof useData>['computed']) {
-  return ids.length === 4 ? suggestFor4(ids, computed.ratings, computed.pairCounts) : []
+type Computed = ReturnType<typeof useData>['computed']
+
+/** las 3 formas de armar parejas con 4 jugadores, la más pareja primero
+ *  (matchupCounts: para decir si se repite el partido entero o solo una pareja) */
+export function pairOptions(ids: string[], computed: Computed) {
+  return ids.length === 4 ? suggestFor4(ids, computed.ratings, computed.pairCounts, computed.matchupCounts) : []
+}
+
+/** el pronóstico es aproximado si alguno de estos todavía está calibrando
+ *  (pocos partidos: sus puntos se acomodan); null si ninguno */
+export function calibratingNote(ids: readonly string[], computed: Computed, names: Record<string, string>): string | null {
+  // sin estadísticas = nunca jugó: calibrando
+  const cal = ids.filter((id) => computed.stats[id]?.calibrating ?? true)
+  if (cal.length === 0) return null
+  if (cal.length === ids.length && ids.length > 2) return `Pronóstico aproximado: los ${ids.length} están calibrando`
+  const who = joinNames(cal.map((id) => names[id] ?? '?'))
+  return `Pronóstico aproximado: ${who} ${cal.length === 1 ? 'está' : 'están'} calibrando`
 }
 
 export function teamName(pair: readonly string[], names: Record<string, string>): string {

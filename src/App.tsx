@@ -1,5 +1,5 @@
 import { TriangleAlert, WifiOff } from 'lucide-react'
-import { Component, useEffect, type ReactNode } from 'react'
+import { Component, useEffect, useMemo, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { BottomNav } from './components/BottomNav'
 import { UpdatePill } from './components/UpdatePill'
@@ -19,7 +19,7 @@ import { PlataPage } from './pages/PlataPage'
 import { PrivacidadPage } from './pages/PrivacidadPage'
 import { RankingPage } from './pages/RankingPage'
 import { ReglasPage } from './pages/ReglasPage'
-import { Button, EmptyState, Skeleton, ToastProvider } from './ui'
+import { AvatarPhotos, Button, EmptyState, Skeleton, ToastProvider } from './ui'
 
 // Páginas visibles sin estar registrado
 const PUBLIC_PATHS = ['/privacidad', '/reglas', '/prioridad', '/puntos']
@@ -52,7 +52,12 @@ function LoadingScreen() {
 
 function Shell() {
   const { ready, hasSession, authError } = useAuth()
-  const { group, groupsLoading, loading, needsRegistration, needsPlayerLink, error } = useData()
+  const { group, groupsLoading, loading, needsRegistration, needsPlayerLink, error, players } = useData()
+  // fotos de perfil: cada <Avatar id /> las toma de acá
+  const photos = useMemo(
+    () => Object.fromEntries(players.filter((p) => p.photoUrl).map((p) => [p.id, p.photoUrl as string])),
+    [players],
+  )
   const location = useLocation()
   const isPublic = PUBLIC_PATHS.includes(location.pathname)
 
@@ -86,7 +91,7 @@ function Shell() {
   const showNav = group !== null && !(location.pathname === '/guia' && !guiaVista())
 
   return (
-    <>
+    <AvatarPhotos photos={photos}>
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<JuevesPage />} />
@@ -113,7 +118,7 @@ function Shell() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {showNav && <BottomNav />}
-    </>
+    </AvatarPhotos>
   )
 }
 

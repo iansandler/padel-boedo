@@ -8,6 +8,7 @@ import {
   type PlayerStats,
   matchWinner,
   pairKey,
+  matchupKey,
 } from './types'
 
 // --- Parámetros del modelo -------------------------------------------------
@@ -88,6 +89,7 @@ export function computeAll(players: Player[], matches: Match[]): ComputedState {
   const stats: Record<string, PlayerStats> = {}
   for (const p of players) stats[p.id] = emptyStats(p.id)
   const pairCounts: Record<string, number> = {}
+  const matchupCounts: Record<string, number> = {}
 
   const ordered = [...matches].sort((m1, m2) =>
     m1.date !== m2.date ? m1.date.localeCompare(m2.date) : m1.createdAt.localeCompare(m2.createdAt),
@@ -152,6 +154,8 @@ export function computeAll(players: Player[], matches: Match[]): ComputedState {
     const kb = pairKey(m.teamB[0], m.teamB[1])
     pairCounts[ka] = (pairCounts[ka] ?? 0) + 1
     pairCounts[kb] = (pairCounts[kb] ?? 0) + 1
+    const km = matchupKey(m.teamA, m.teamB)
+    matchupCounts[km] = (matchupCounts[km] ?? 0) + 1
 
     // Snapshot post-partido para el gráfico de evolución
     for (const id of ids) {
@@ -176,5 +180,5 @@ export function computeAll(players: Player[], matches: Match[]): ComputedState {
     ratings[id] = st.rating
   }
 
-  return { ratings, stats, pairCounts }
+  return { ratings, stats, pairCounts, matchupCounts }
 }

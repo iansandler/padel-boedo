@@ -30,7 +30,8 @@ function initialSlots(night: NightInfo, match: Match | undefined, ratings: Retur
   if (night.pairs) return [night.pairs[0][0], night.pairs[0][1], night.pairs[1][0], night.pairs[1][1]]
   const roster = night.event.status === 'jugada' ? night.played : night.lineup.cupo
   if (roster.length === 4) {
-    const best = suggestFor4(roster, ratings.ratings, ratings.pairCounts)[0]
+    // la misma sugerencia que "Armar parejas" (con los partidos repetidos)
+    const best = suggestFor4(roster, ratings.ratings, ratings.pairCounts, ratings.matchupCounts)[0]
     return [best.teamA[0], best.teamA[1], best.teamB[0], best.teamB[1]]
   }
   return [roster[0] ?? null, roster[1] ?? null, roster[2] ?? null, roster[3] ?? null]

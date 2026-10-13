@@ -8,6 +8,7 @@ export function errorMessage(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e)
   if (/failed to fetch|network|load failed/i.test(raw)) return 'Sin conexión. Probá de nuevo.'
   if (raw.includes('falta_sql_v9')) return 'Falta un paso en Supabase: correr schema-v9.sql'
+  if (raw.includes('falta_sql_v10')) return 'Falta un paso en Supabase: correr schema-v10.sql'
   if (/duplicate key/i.test(raw)) return 'Ya estaba cargado. Actualizamos los datos.'
   if (/row-level security|permission denied/i.test(raw)) return 'No tenés permiso para hacer eso.'
   return 'No se pudo guardar. Probá de nuevo.'

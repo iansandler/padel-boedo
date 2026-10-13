@@ -186,7 +186,24 @@ describe('cierre automático', () => {
     expect(closesByItself(ev(), 4)).toBe(true)
   })
 
-  it('no toca noches viejas, cerradas o suspendidas', () => {
+  it('noche vieja con el resultado cargado: el partido manda (jugaron los 4, el resto afuera)', () => {
+    const old = ev({ id: 'old', date: '2026-09-24' })
+    const signups = [
+      su('a', 'anotado', { eventId: 'old' }),
+      su('b', 'anotado', { eventId: 'old' }),
+      su('c', 'anotado', { eventId: 'old' }),
+      su('d', 'anotado', { eventId: 'old' }),
+      su('e', 'anotado', { eventId: 'old' }), // quedó afuera
+      su('f', 'baja', { eventId: 'old', cancelledAt: '2026-09-22T10:00:00Z' }),
+    ]
+    // jugó un invitado en lugar de "d" (que no figura en el partido)
+    const m = { id: 'm', date: '2026-09-24', teamA: ['a', 'b'], teamB: ['c', 'g'], sets: [], createdAt: '1' } as Match
+    const [plan] = autoClosePlan({ ...base, events: [old], signups, matches: [m], today: '2026-10-13' })
+    expect(plan.reason).toBe('partido')
+    expect(plan.marks).toEqual({ a: 'jugo', b: 'jugo', c: 'jugo', g: 'jugo', d: 'afuera', e: 'afuera', f: 'baja' })
+  })
+
+  it('no toca noches viejas sin resultado, ni las cerradas o suspendidas', () => {
     const old = ev({ id: 'old', date: '2026-10-08' })
     const done = ev({ id: 'done', status: 'jugada' })
     const rain = ev({ id: 'rain', date: '2026-10-22', status: 'cancelada' })

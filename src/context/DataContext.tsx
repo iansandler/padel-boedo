@@ -111,6 +111,8 @@ type DataContextValue = {
   renamePlayer: (id: string, name: string) => Promise<void>
   setPlayerEmail: (id: string, email: string) => Promise<void>
   setPlayerActive: (id: string, active: boolean) => Promise<void>
+  /** foto de perfil (cualquiera puede ponerle la foto a cualquiera); null = sacarla */
+  setPlayerPhoto: (id: string, photo: Blob | null) => Promise<void>
   saveMatch: (m: Match) => Promise<void>
   deleteMatch: (id: string) => Promise<void>
   // convocatorias
@@ -425,7 +427,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
     (id: string, email: string) => savePlayerUpdate(id, { email: email.trim().toLowerCase() }),
     [savePlayerUpdate],
   )
-  const setPlayerActive = useCallback(
+  const setPlayerPhoto = useCallback(
+    async (id: string, photo: Blob | null) => {
+      const old = data.players.find((p) => p.id === id)?.photoUrl
+      const photoUrl = photo ? await store.uploadPlayerPhoto(id, photo) : undefined
+      await savePlayerUpdate(id, { photoUrl })
+      // la vieja ya no la usa nadie: se borra (si falla, queda un archivo suelto)
+      if (old && old !== photoUrl) void store.deletePlayerPhoto(old).catch(() => undefined)
+    },
+    [savePlayerUpdate, data.players],
+  )
+    const setPlayerActive = useCallback(
     (id: string, active: boolean) => savePlayerUpdate(id, { active }),
     [savePlayerUpdate],
   )
@@ -756,6 +768,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     renamePlayer,
     setPlayerEmail,
     setPlayerActive,
+    setPlayerPhoto,
     saveMatch,
     deleteMatch,
     saveEvent,

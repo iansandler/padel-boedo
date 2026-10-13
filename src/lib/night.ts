@@ -212,6 +212,11 @@ export function pendingNights(events: PadelEvent[], signups: Signup[], matches: 
 //    lista, la espera quedó afuera (lo mismo que "Cerrar" sin tocar nada).
 // Si algo no cierra (alguien de la lista no está en el partido, lista
 // incompleta), no se adivina: queda para que lo cierre una persona.
+//
+// Noches VIEJAS (antes de AUTO_CLOSE_FROM) con el resultado ya cargado (p. ej.
+// desde Ranking, que no cerraba la fecha): el partido manda. Jugaron los del
+// partido y los demás anotados quedaron afuera. La lista de esa noche no se
+// puede recalcular con fidelidad semanas después, así que no se la usa.
 // ============================================================
 
 /** desde esta fecha las noches se cierran solas (las viejas, a mano) */
@@ -246,7 +251,6 @@ export function autoClosePlan(input: {
       (e) =>
         isThursdayEvent(e) &&
         (e.status === 'abierta' || e.status === 'confirmada') &&
-        effectiveDate(e) >= AUTO_CLOSE_FROM &&
         effectiveDate(e) < today,
     )
     .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))
@@ -272,7 +276,13 @@ export function autoClosePlan(input: {
     const played = new Set(matchesOfNight(e, matches).flatMap((m) => [...m.teamA, ...m.teamB]))
     let marks: Record<string, NightMark>
     let reason: AutoClose['reason']
-    if (played.size > 0) {
+    if (effectiveDate(e) < AUTO_CLOSE_FROM) {
+      // vieja: solo con un partido completo, y el partido manda
+      if (played.size < 4) continue
+      marks = defaultMarks(e, eventSignups, [...played])
+      for (const pid of played) marks[pid] = 'jugo'
+      reason = 'partido'
+    } else if (played.size > 0) {
       if (!lineup.cupo.every((pid) => played.has(pid))) continue
       marks = defaultMarks(e, eventSignups, lineup.cupo)
       for (const pid of played) marks[pid] = 'jugo' // invitados o reemplazos

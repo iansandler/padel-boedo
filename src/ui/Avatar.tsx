@@ -1,9 +1,18 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Plus } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react'
 
-// Avatar de iniciales, neutro (sin un color por jugador: el color en esta app
-// significa algo). "Vos" va en tinta invertida.
+// Avatar: la foto del jugador si tiene (schema v10); si no, sus iniciales en
+// neutro (sin un color por jugador: el color en esta app significa algo).
+// "Vos" va en tinta invertida (con foto, un aro fino en tinta).
+
+// fotos por id de jugador: las pone la app una vez (App.tsx), así cada
+// <Avatar id name /> muestra la foto sin que cada pantalla la busque
+const PhotosContext = createContext<Record<string, string>>({})
+
+export function AvatarPhotos({ photos, children }: { photos: Record<string, string>; children: ReactNode }) {
+  return <PhotosContext.Provider value={photos}>{children}</PhotosContext.Provider>
+}
 
 const SKIP = new Set(['el', 'la', 'los', 'las', 'de', 'del'])
 
@@ -26,9 +35,19 @@ type AvatarProps = {
   me?: boolean
 }
 
-export function Avatar({ name, size = 40, me }: AvatarProps) {
+export function Avatar({ id, name, size = 40, me }: AvatarProps) {
+  const photo = useContext(PhotosContext)[id]
+  const [broken, setBroken] = useState<string | null>(null)
+  const style = { '--size': `${size}px` } as CSSProperties
+  if (photo && broken !== photo) {
+    return (
+      <span className={`avatar avatar--photo${me ? ' avatar--me' : ''}`} style={style} aria-hidden>
+        <img src={photo} alt="" loading="lazy" decoding="async" onError={() => setBroken(photo)} />
+      </span>
+    )
+  }
   return (
-    <span className={`avatar${me ? ' avatar--me' : ''}`} style={{ '--size': `${size}px` } as CSSProperties} aria-hidden>
+    <span className={`avatar${me ? ' avatar--me' : ''}`} style={style} aria-hidden>
       {initials(name)}
     </span>
   )

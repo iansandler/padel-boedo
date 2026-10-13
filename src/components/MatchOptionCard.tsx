@@ -1,10 +1,10 @@
 import { joinNames } from '../lib/format'
-import type { MatchOption } from '../lib/matchmaker'
+import { repeatsText, type MatchOption } from '../lib/matchmaker'
 import { Card, ProbabilityBar } from '../ui'
 import '../styles/ranking.css'
 
 // Una forma de armar el partido: las dos parejas, el pronóstico (barra y %)
-// y si las parejas ya jugaron juntas. `highlight` = la opción más pareja
+// y qué se repite: el partido entero o alguna de las parejas. `highlight` = la opción más pareja
 // (solo un rótulo: sin marco ni tinte).
 export function MatchOptionCard({
   option,
@@ -20,10 +20,8 @@ export function MatchOptionCard({
   const pctA = Math.round(option.pWinA * 100)
   const pctB = 100 - pctA
   const pair = (t: [string, string]) => joinNames(t.map((id) => names[id] ?? '?'))
-  const repeats =
-    option.repeats === 0
-      ? 'Nunca jugaron así'
-      : `Ya jugaron así ${option.repeats} ${option.repeats === 1 ? 'vez' : 'veces'}`
+  // separado: "ya jugaron así" sumaba las dos parejas y parecía que el partido se repetía
+  const repeats = repeatsText(option, names)
 
   return (
     <Card className="rank-option">

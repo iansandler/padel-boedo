@@ -20,11 +20,14 @@ import {
   Switch,
   useToast,
 } from '../ui'
+import { PhotoPicker } from './perfil/PhotoPicker'
 import { useFocusOnOpen } from './perfil/useFocusOnOpen'
 import '../styles/perfil.css'
 
 // Jugadores del grupo (abonados e invitados). Desactivar no borra nada: el
 // jugador deja de aparecer para armar partidos y su historia queda.
+// Cualquiera puede cargarle la foto a cualquiera: así el organizador sube las
+// de WhatsApp de todos de una vez.
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -167,18 +170,21 @@ function AddPlayerSheet({
 }
 
 function EditPlayerSheet({ player, players, onClose }: { player: Player; players: Player[]; onClose: () => void }) {
-  const { renamePlayer, setPlayerActive } = useData()
+  const { renamePlayer, setPlayerActive, myPlayerId } = useData()
   const navigate = useNavigate()
   const save = useAction()
   const toggle = useAction()
   const [name, setName] = useState(player.name)
+  // un guardado a la vez: cada uno escribe el jugador entero, y con la foto
+  // subiendo un nombre o un "Activo" guardado en el medio se perdería al terminar
+  const [photoBusy, setPhotoBusy] = useState(false)
   const clean = name.trim()
   const changed = clean.length > 0 && clean !== player.name
   const duplicate = changed && players.some((p) => p.id !== player.id && sameName(p.name, clean))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!changed || duplicate) return
+    if (!changed || duplicate || photoBusy || toggle.busy) return
     const ok = await save.run(async () => {
       await renamePlayer(player.id, clean)
       return true
@@ -198,12 +204,20 @@ function EditPlayerSheet({ player, players, onClose }: { player: Player; players
           variant="primary"
           block
           loading={save.busy}
-          disabled={!changed || duplicate}
+          disabled={!changed || duplicate || photoBusy || toggle.busy}
         >
           Guardar
         </Button>
       }
     >
+      <PhotoPicker
+        player={player}
+        me={player.id === myPlayerId}
+        hint="En WhatsApp: abrí el contacto, tocá la foto y guardala; después elegila acá."
+        disabled={save.busy || toggle.busy}
+        onBusyChange={setPhotoBusy}
+      />
+
       <form id="perfil-edit-player" className="stack" onSubmit={submit}>
         <Field label="Nombre">
           <input
@@ -218,12 +232,21 @@ function EditPlayerSheet({ player, players, onClose }: { player: Player; players
       </form>
 
       <div className="stack stack--sm">
-        <Switch
-          checked={player.active}
-          onChange={(v) => void toggle.run(() => setPlayerActive(player.id, v), v ? `${player.name} está activo` : `${player.name} quedó inactivo`)}
-        >
-          Activo
-        </Switch>
+        {/* el Switch del kit no tiene "disabled": el fieldset lo apaga mientras se guarda otra cosa */}
+        <fieldset className="perfil-fieldset" disabled={photoBusy || save.busy}>
+          <Switch
+            checked={player.active}
+            onChange={(v) => {
+              if (photoBusy || save.busy) return
+              void toggle.run(
+                () => setPlayerActive(player.id, v),
+                v ? `${player.name} está activo` : `${player.name} quedó inactivo`,
+              )
+            }}
+          >
+            Activo
+          </Switch>
+        </fieldset>
         <p className="t-footnote">Inactivo: no aparece para armar partidos. Su historia queda.</p>
       </div>
 

@@ -10,6 +10,7 @@ export type Player = {
   claimedBy?: string // (legacy) última sesión que reclamó este jugador
   claimedUsers?: string[] // todas las sesiones de esta persona (celular, PC, app instalada)
   email?: string // dueño de la cuenta: reclamar este jugador exige conocerlo
+  photoUrl?: string // foto de perfil (schema v10); sin foto, iniciales
 }
 
 export type SetScore = {
@@ -69,10 +70,18 @@ export type ComputedState = {
   ratings: Record<string, Rating>
   stats: Record<string, PlayerStats>
   pairCounts: Record<PairKey, number> // veces que una pareja jugó junta
+  matchupCounts: Record<string, number> // veces que se jugó el mismo partido (pareja vs pareja), por matchupKey
 }
 
 export function pairKey(p1: string, p2: string): PairKey {
   return p1 < p2 ? `${p1}|${p2}` : `${p2}|${p1}`
+}
+
+/** el mismo partido = las mismas dos parejas, sin importar de qué lado */
+export function matchupKey(a: [string, string], b: [string, string]): string {
+  const ka = pairKey(a[0], a[1])
+  const kb = pairKey(b[0], b[1])
+  return ka < kb ? `${ka}~${kb}` : `${kb}~${ka}`
 }
 
 // Ganador de un partido a nivel sets: 'A' | 'B' | 'draw'

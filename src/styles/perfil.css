@@ -10,6 +10,104 @@
   padding-bottom: var(--s-3);
 }
 
+/* el avatar se toca para cambiar la foto: botón sin aspecto de botón */
+.perfil-me__photo {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+/* tus números: dos filas de cifras y "Ver todo". Toda la tarjeta se toca:
+   el link de "Ver todo" se estira sobre ella (un solo link para el lector) */
+.perfil-numbers {
+  position: relative;
+  transition: background var(--dur-2) var(--ease);
+}
+
+.perfil-numbers .list-row {
+  position: static;
+}
+
+.perfil-numbers .list-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.perfil-numbers:has(.list-row:active) {
+  background: var(--surface-3);
+}
+
+/* separadores con sangría a los dos lados, como entre filas de una lista */
+.perfil-stats {
+  margin: 0 var(--s-4);
+  padding: var(--s-4) 0;
+}
+
+.perfil-stats + .perfil-stats {
+  border-top: 1px solid var(--separator);
+}
+
+.perfil-numbers > .list {
+  border-top: 1px solid var(--separator);
+}
+
+.perfil-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* "calibrando": tercera línea chica, sin color (no es un aviso, es un estado) */
+.perfil-stat__note {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
+/* "3º de 8": la cifra manda, "de 8" acompaña */
+.perfil-stat__of {
+  font-size: var(--fs-footnote);
+  font-weight: var(--w-regular);
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+/* foto de perfil en un panel: avatar grande y sus dos acciones */
+.perfil-photo {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.perfil-photo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* envoltorio sin forma para apagar el Switch (que no tiene "disabled")
+   mientras se guarda otro dato del mismo jugador */
+.perfil-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.perfil-fieldset:disabled .switch,
+.perfil-fieldset:disabled .switch input {
+  cursor: default;
+}
+
+.perfil-fieldset:disabled .switch input {
+  opacity: 0.45;
+}
+
 /* pie de sección (como Ajustes de iOS): alineado con el texto de las filas */
 .perfil-foot {
   padding: 0 var(--s-4);

@@ -176,6 +176,20 @@ export class LocalStore implements Store {
     this.mutate((d) => this.upsert(d.players, p))
   }
 
+  async uploadPlayerPhoto(_playerId: string, photo: globalThis.Blob) {
+    // local / demo: la foto (ya chica) va como data URL en el jugador
+    return await new Promise<string>((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result))
+      r.onerror = () => reject(new Error('No se pudo leer la foto'))
+      r.readAsDataURL(photo)
+    })
+  }
+
+  async deletePlayerPhoto() {
+    // local / demo: la foto vive en el jugador, no hay archivo que borrar
+  }
+
   async saveMatch(m: Match) {
     this.mutate((d) => this.upsert(d.matches, m))
   }

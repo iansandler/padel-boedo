@@ -284,7 +284,7 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
   }
 
   // partido nuevo cargado a mano: si ese día hubo UNA sola fecha del jueves,
-  // queda vinculado a esa noche (así el resultado aparece en Jueves)
+  // queda vinculado a esa noche (así el resultado aparece en Registro)
   const nightOf = (day: string): string | undefined => {
     const same = events.filter((e) => isThursdayEvent(e) && effectiveDate(e) === day)
     return same.length === 1 ? same[0].id : undefined

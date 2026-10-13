@@ -64,7 +64,26 @@ export function demoBlob(today: string = todayAR()): { group: GroupInfo; data: G
   ;['Ian', 'Lucas', 'Fran', 'Gabi'].forEach((x) => su(e0, x, 'anotado'))
   su(e0, 'Colo', 'anotado', 0) // se anotó primero, pero casi nunca viene
 
+  // historia más vieja (sin fecha del abono): para que Ranking, insignias y
+  // el análisis de Partidos tengan algo que mostrar
+  const older: [number, string[], string[], [number, number][]][] = [
+    [-10, ['Ian', 'Gabi'], ['Fran', 'Colo'], [[6, 3], [6, 4]]],
+    [-9, ['Lucas', 'Sebi'], ['Guido', 'Nico'], [[6, 4], [6, 2]]],
+    [-8, ['Ian', 'Lucas'], ['Gabi', 'Nico'], [[4, 6], [6, 3], [6, 4]]],
+    [-7, ['Fran', 'Guido'], ['Colo', 'Sebi'], [[6, 2], [6, 3]]],
+    [-6, ['Ian', 'Gabi'], ['Lucas', 'Nico'], [[6, 4], [4, 6], [6, 2]]],
+    [-5, ['Colo', 'Nico'], ['Ian', 'Fran'], [[6, 4], [7, 5]]],
+    [-4, ['Gabi', 'Lucas'], ['Sebi', 'Guido'], [[6, 1], [6, 2]]],
+  ]
   const matches: Match[] = [
+    ...older.map(([k, a, b, sets], i) => ({
+      id: id(880 + i),
+      date: thu(k),
+      teamA: [pid[a[0]], pid[a[1]]] as [string, string],
+      teamB: [pid[b[0]], pid[b[1]]] as [string, string],
+      sets: sets.map(([x, y]) => ({ a: x, b: y })),
+      createdAt: thu(k) + 'T23:30:00Z',
+    })),
     {
       id: id(900),
       date: e3.date,

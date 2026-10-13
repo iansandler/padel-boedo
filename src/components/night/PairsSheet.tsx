@@ -3,7 +3,7 @@ import type { Pair } from '../../lib/types'
 import { useAction } from '../../lib/useAction'
 import { Option, Options, Sheet } from '../../ui'
 import { MatchOptionCard } from '../MatchOptionCard'
-import { pairOptions, teamName, type NightInfo } from './useNight'
+import { calibratingNote, pairOptions, teamName, type NightInfo } from './useNight'
 
 // Elegir las parejas de la noche: las 3 formas posibles, la más pareja primero.
 
@@ -11,6 +11,8 @@ export function PairsSheet({ night, open, onClose }: { night: NightInfo; open: b
   const data = useData()
   const { run, busy } = useAction()
   const options = pairOptions(night.lineup.cupo, data.computed)
+  // el % sale de los puntos: con pocos partidos es aproximado (se nombra a quién)
+  const calibrating = options.length > 0 ? calibratingNote(night.lineup.cupo, data.computed, night.names) : null
   const fixed = night.lineup.pairsIn.length === 2 ? (night.lineup.pairsIn as [Pair, Pair]) : null
 
   const choose = (pairs: [Pair, Pair]) =>
@@ -55,6 +57,7 @@ export function PairsSheet({ night, open, onClose }: { night: NightInfo; open: b
             <MatchOptionCard option={opt} names={night.names} highlight={i === 0} />
           </div>
         ))}
+        {calibrating && <div className="t-footnote">{calibrating}</div>}
       </div>
     </Sheet>
   )

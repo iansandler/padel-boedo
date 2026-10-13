@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { LineChart } from '../components/LineChart'
 import { useData } from '../context/DataContext'
+import { computeBadges } from '../lib/badges'
 import { decimal, fmtDay } from '../lib/format'
 import { matchWinner, type Match } from '../lib/types'
 import { Avatar, Card, DateTile, EmptyState, ListRow, PageHeader, Section, Stat } from '../ui'
@@ -17,6 +18,7 @@ import {
   rankedPlayers,
   recordText,
 } from './ranking/stats'
+import { BadgeIcon, BadgeIcons } from './ranking/Badges'
 import '../styles/ranking.css'
 
 const RESULT = { win: 'Ganó', loss: 'Perdió', draw: 'Empató' } as const
@@ -70,6 +72,11 @@ export function JugadorPage() {
   )
 
   const nota = useMemo(() => groupScore(voteSummary, id), [voteSummary, id])
+  // las insignias se calculan contra todo el grupo (son "el que más", no un récord propio)
+  const badges = useMemo(
+    () => computeBadges(players, matches, computed.stats)[id] ?? [],
+    [players, matches, computed, id],
+  )
 
   if (!player || !st) {
     return (
@@ -114,8 +121,13 @@ export function JugadorPage() {
     <main className="page">
       <PageHeader
         back="/ranking"
-        title={player.name}
-        subtitle={[played && st.calibrating && 'Pocos partidos todavía', !player.active && 'Inactivo']
+        title={
+          <>
+            {player.name}
+            <BadgeIcons badges={badges} size={14} />
+          </>
+        }
+        subtitle={[played && st.calibrating && 'Calibrando', !player.active && 'Inactivo']
           .filter(Boolean)
           .join(' · ')}
       />
@@ -145,6 +157,27 @@ export function JugadorPage() {
             <div className="stat-row rank-stats">
               {numbers.map((n) => (
                 <Stat key={n.label} value={n.value} label={n.label} />
+              ))}
+            </div>
+          </Card>
+        </Section>
+      )}
+
+      {badges.length > 0 && (
+        <Section title="Insignias">
+          <Card flush>
+            <div className="list rank-badge-list">
+              {badges.map((b) => (
+                <ListRow
+                  key={b.key}
+                  leading={
+                    <span className="rank-badge-icon">
+                      <BadgeIcon badge={b.key} size={18} />
+                    </span>
+                  }
+                  title={b.title}
+                  subtitle={b.detail}
+                />
               ))}
             </div>
           </Card>

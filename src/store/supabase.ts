@@ -20,6 +20,7 @@ type PlayerRow = {
   claimed_by: string | null
   claimed_users: string[] | null
   email: string | null
+  photo_url?: string | null // schema v10
 }
 type MatchRow = {
   id: string
@@ -136,6 +137,8 @@ export class SupabaseStore implements Store {
   // sin v9 nunca se mandan columnas nuevas y 'cedio' se guarda como una baja
   // sin hora (que no penaliza) y se lee de vuelta como 'cedio'.
   private hasV9 = false
+  // schema-v10 aplicado (foto de perfil): se detecta igual, por la columna
+  private hasV10 = false
 
   constructor(client: SupabaseClient) {
     this.client = client
@@ -215,6 +218,7 @@ export class SupabaseStore implements Store {
       if (r.error) throw new Error(r.error.message)
     }
     this.hasV9 = ((events.data ?? []) as Record<string, unknown>[]).some((r) => 'turno' in r)
+    this.hasV10 = ((players.data ?? []) as Record<string, unknown>[]).some((r) => 'photo_url' in r)
     // los votos son opcionales: si el RPC aún no existe, la app sigue andando
     const voteRows = votes.error
       ? []
@@ -228,6 +232,7 @@ export class SupabaseStore implements Store {
         claimedBy: r.claimed_by ?? undefined,
         claimedUsers: r.claimed_users ?? undefined,
         email: r.email ?? undefined,
+        photoUrl: r.photo_url ?? undefined,
       })),
       matches: (matches.data as MatchRow[]).map((r) => ({
         id: r.id,
@@ -318,8 +323,24 @@ export class SupabaseStore implements Store {
       created_at: p.createdAt,
       claimed_by: p.claimedBy ?? null,
       email: p.email ?? null,
+      ...(this.hasV10 ? { photo_url: p.photoUrl ?? null } : {}),
     })
     if (error) throw new Error(error.message)
+  }
+
+  async uploadPlayerPhoto(playerId: string, photo: Blob) {
+    if (!this.hasV10) throw new Error('falta_sql_v10')
+    // un archivo nuevo por foto: la URL cambia y nadie ve la vieja en caché
+    const path = `${playerId}/${Date.now()}.jpg`
+    const bucket = this.client.storage.from('avatars')
+    const { error } = await bucket.upload(path, photo, { contentType: 'image/jpeg', cacheControl: '31536000' })
+    if (error) throw new Error(error.message)
+    return bucket.getPublicUrl(path).data.publicUrl
+  }
+
+  async deletePlayerPhoto(url: string) {
+    const path = url.split('/storage/v1/object/public/avatars/')[1]?.split('?')[0]
+    if (path) await this.client.storage.from('avatars').remove([decodeURIComponent(path)])
   }
 
   async saveMatch(m: Match, groupId: string) {

@@ -1,5 +1,6 @@
+import { joinNames } from './format'
 import { winProbability } from './ratings'
-import { pairKey, type Rating } from './types'
+import { matchupKey, pairKey, type Rating } from './types'
 
 // Recomendador de partidos: dado el conjunto de disponibles, enumera todas
 // las formas de armar parejas y las puntúa por equilibrio (probabilidad de
@@ -10,7 +11,10 @@ export type MatchOption = {
   teamB: [string, string]
   pWinA: number // probabilidad de que gane la pareja A
   balance: number // 1 = perfecto 50/50, 0 = totalmente desparejo
-  repeats: number // veces que estas parejas ya jugaron juntas (suma de ambas)
+  repeats: number // veces que estas parejas ya jugaron juntas (suma de ambas: para puntuar)
+  pairRepeatsA: number // veces que la pareja A ya jugó junta
+  pairRepeatsB: number // veces que la pareja B ya jugó junta
+  matchRepeats: number // veces que ya se jugó ESTE partido (las mismas dos parejas)
   score: number
 }
 
@@ -28,16 +32,36 @@ function buildOption(
   teamB: [string, string],
   ratings: Record<string, Rating>,
   pairCounts: Record<string, number>,
+  matchupCounts: Record<string, number>,
 ): MatchOption {
   const pWinA = winProbability(
     teamA.map((id) => ratings[id]),
     teamB.map((id) => ratings[id]),
   )
   const balance = 1 - 2 * Math.abs(pWinA - 0.5)
-  const repeats =
-    (pairCounts[pairKey(teamA[0], teamA[1])] ?? 0) + (pairCounts[pairKey(teamB[0], teamB[1])] ?? 0)
+  const pairRepeatsA = pairCounts[pairKey(teamA[0], teamA[1])] ?? 0
+  const pairRepeatsB = pairCounts[pairKey(teamB[0], teamB[1])] ?? 0
+  const matchRepeats = matchupCounts[matchupKey(teamA, teamB)] ?? 0
+  const repeats = pairRepeatsA + pairRepeatsB
   const score = balance - VARIETY_WEIGHT * Math.min(repeats, VARIETY_CAP)
-  return { teamA, teamB, pWinA, balance, repeats, score }
+  return { teamA, teamB, pWinA, balance, repeats, pairRepeatsA, pairRepeatsB, matchRepeats, score }
+}
+
+/**
+ * Qué se repite de una opción, en palabras: el partido entero, una pareja o
+ * ninguna ("Partido repetido (1 vez)" · "Pela y Sebolla ya jugaron juntos 2
+ * veces" · "Parejas nuevas"). Antes se sumaban las dos parejas y se decía
+ * "ya jugaron así" aunque el partido nunca se hubiera jugado.
+ */
+export function repeatsText(o: MatchOption, names: Record<string, string>): string {
+  const veces = (n: number) => `${n} ${n === 1 ? 'vez' : 'veces'}`
+  if (o.matchRepeats > 0) return `Partido repetido: ya se jugó ${veces(o.matchRepeats)}`
+  const nm = (t: [string, string]) => joinNames([names[t[0]] ?? '?', names[t[1]] ?? '?'])
+  const parts: string[] = []
+  if (o.pairRepeatsA > 0) parts.push(`${nm(o.teamA)} ya jugaron juntos ${veces(o.pairRepeatsA)}`)
+  if (o.pairRepeatsB > 0) parts.push(`${nm(o.teamB)} ya jugaron juntos ${veces(o.pairRepeatsB)}`)
+  if (parts.length === 0) return 'Parejas nuevas'
+  return parts.join(' · ')
 }
 
 // Las 3 particiones posibles de 4 jugadores en 2 parejas, ordenadas de más
@@ -46,12 +70,13 @@ export function suggestFor4(
   ids: string[],
   ratings: Record<string, Rating>,
   pairCounts: Record<string, number>,
+  matchupCounts: Record<string, number> = {},
 ): MatchOption[] {
   const [a, b, c, d] = ids
   const options = [
-    buildOption([a, b], [c, d], ratings, pairCounts),
-    buildOption([a, c], [b, d], ratings, pairCounts),
-    buildOption([a, d], [b, c], ratings, pairCounts),
+    buildOption([a, b], [c, d], ratings, pairCounts, matchupCounts),
+    buildOption([a, c], [b, d], ratings, pairCounts, matchupCounts),
+    buildOption([a, d], [b, c], ratings, pairCounts, matchupCounts),
   ]
   return options.sort((x, y) => y.score - x.score)
 }
@@ -83,6 +108,7 @@ export function suggestFor8(
   pairCounts: Record<string, number>,
   mode: CourtMode,
   topN = 3,
+  matchupCounts: Record<string, number> = {},
 ): CourtsOption[] {
   const options: CourtsOption[] = []
   const pairStrength = (p: [string, string]) => ratings[p[0]].mu + ratings[p[1]].mu
@@ -103,8 +129,8 @@ export function suggestFor8(
       ],
     ]
     for (const [c1, c2] of courtSplits) {
-      const court1 = buildOption(pairs[c1[0]], pairs[c1[1]], ratings, pairCounts)
-      const court2 = buildOption(pairs[c2[0]], pairs[c2[1]], ratings, pairCounts)
+      const court1 = buildOption(pairs[c1[0]], pairs[c1[1]], ratings, pairCounts, matchupCounts)
+      const court2 = buildOption(pairs[c2[0]], pairs[c2[1]], ratings, pairCounts, matchupCounts)
       const balanceScore = (court1.score + court2.score) / 2
 
       // Diferencia de fuerza entre canchas, normalizada a ~[0,1]

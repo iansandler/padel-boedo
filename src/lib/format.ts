@@ -88,7 +88,11 @@ export function monthName(month: string): string {
   return MON_LONG[Number(month.split('-')[1]) - 1]
 }
 
+/** "Pela, Edu y Sebi" · "Pela e Ian": la "y" pasa a "e" antes del sonido /i/
+ *  (toda "i" inicial; "hi" + vocal es diptongo y queda "y": "y Hiedra") */
 export function joinNames(names: string[]): string {
   if (names.length <= 1) return names.join('')
-  return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
+  const last = names[names.length - 1]
+  const soundsI = /^[ií]/i.test(last) || (/^h[ií]/i.test(last) && !/^hi[aeouáéó]/i.test(last))
+  return `${names.slice(0, -1).join(', ')} ${soundsI ? 'e' : 'y'} ${last}`
 }

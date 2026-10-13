@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MatchOptionCard } from '../components/MatchOptionCard'
-import { nightLineup } from '../components/night/useNight'
+import { calibratingNote, nightLineup } from '../components/night/useNight'
 import { useData } from '../context/DataContext'
 import { todayAR } from '../lib/dates'
 import { suggestFor4, suggestFor8, type CourtMode } from '../lib/matchmaker'
 import { nextNight } from '../lib/night'
-import { Button, Chip, EmptyState, Notice, PageHeader, Section, Segmented } from '../ui'
+import { Button, Chip, EmptyState, PageHeader, Section, Segmented } from '../ui'
 import { activeByName, nameMap } from './ranking/stats'
 import '../styles/ranking.css'
 
@@ -28,11 +28,17 @@ export function ArmarPage() {
   const names = useMemo(() => nameMap(players), [players])
 
   const options4 = useMemo(
-    () => (selected.length === 4 ? suggestFor4(selected, computed.ratings, computed.pairCounts) : null),
+    () =>
+      selected.length === 4
+        ? suggestFor4(selected, computed.ratings, computed.pairCounts, computed.matchupCounts)
+        : null,
     [selected, computed],
   )
   const options8 = useMemo(
-    () => (selected.length === 8 ? suggestFor8(selected, computed.ratings, computed.pairCounts, mode) : null),
+    () =>
+      selected.length === 8
+        ? suggestFor8(selected, computed.ratings, computed.pairCounts, mode, 3, computed.matchupCounts)
+        : null,
     [selected, computed, mode],
   )
 
@@ -40,7 +46,8 @@ export function ArmarPage() {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
 
   const full = selected.length >= 8
-  const provisional = selected.some((id) => computed.stats[id]?.calibrating ?? true)
+  // la misma nota que las parejas de la noche (una regla y un texto para las dos pantallas)
+  const calibrating = calibratingNote(selected, computed, names)
   const n = selected.length
 
   if (active.length < 4) {
@@ -97,10 +104,6 @@ export function ArmarPage() {
         </p>
       </Section>
 
-      {(options4 || options8) && provisional && (
-        <Notice info>Hay jugadores con pocos partidos: el pronóstico es aproximado.</Notice>
-      )}
-
       {options4 && (
         <Section title="Opciones">
           <div className="stack">
@@ -132,6 +135,9 @@ export function ArmarPage() {
           ))}
         </>
       )}
+
+      {/* una sola nota, abajo de las opciones (antes era un aviso arriba que se dejaba de leer) */}
+      {(options4 || options8) && calibrating && <p className="t-footnote">{calibrating}</p>}
     </main>
   )
 }

@@ -334,10 +334,30 @@
   user-select: none;
 }
 
+/* con foto: la foto llena el círculo */
+.avatar--photo {
+  overflow: hidden;
+  background: var(--surface-3);
+}
+
+.avatar--photo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 /* "vos": tinta invertida, sin anillos de color */
 .avatar--me {
   color: var(--on-primary);
   background: var(--primary);
+}
+
+/* "vos" con foto: no se puede invertir → aro fino en tinta */
+.avatar--photo.avatar--me {
+  box-shadow:
+    0 0 0 2px var(--surface-1),
+    0 0 0 3.5px var(--text-1);
 }
 
 .avatar--empty {

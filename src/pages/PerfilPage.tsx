@@ -5,7 +5,7 @@ import { addDays, monthAR, todayAR } from '../lib/dates'
 import { money, monthName } from '../lib/format'
 import { nextNight } from '../lib/night'
 import { AVAILABILITY, availabilityOf, windowNights } from '../lib/priority'
-import type { PadelEvent, Signup } from '../lib/types'
+import type { PadelEvent, Player, Signup } from '../lib/types'
 import { setThemePref, useThemePref, type ThemePref } from '../lib/theme'
 import { useAction } from '../lib/useAction'
 import {
@@ -21,9 +21,12 @@ import {
   Section,
   Segmented,
   Sheet,
+  Stat,
 } from '../ui'
 import { IS_DEMO, resetDemo } from '../store/local'
+import { PhotoPicker } from './perfil/PhotoPicker'
 import { useFocusOnOpen } from './perfil/useFocusOnOpen'
+import { positions, rankedPlayers } from './ranking/stats'
 import { defaultMonth, monthStatus, signedMoney, usePlataModel, type MonthStatus } from './plata/model'
 import '../styles/perfil.css'
 
@@ -63,9 +66,10 @@ function AccountTrailing({ status, balance }: { status: MonthStatus; balance: nu
 export function PerfilPage() {
   const data = useData()
   const auth = useAuth()
-  const { group, players, events, signups, myPlayerId } = data
+  const { group, players, events, signups, myPlayerId, computed } = data
 
-  const [editingName, setEditingName] = useState(false)
+  // 'photo': se abrió tocando el avatar (sin teclado: el foco no va al nombre)
+  const [editing, setEditing] = useState<'name' | 'photo' | null>(null)
   const [editingAbono, setEditingAbono] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const theme = useThemePref()
@@ -99,6 +103,13 @@ export function PerfilPage() {
     const av = availabilityOf(myPlayerId, windowNights(target, history))
     return { played: av.played, out: av.out, score: av.score }
   }, [myPlayerId, signups, events, today, group?.abonoCupos])
+
+  // mi lugar en el ranking: misma tabla que Ranking (activos con partidos)
+  const ranking = useMemo(() => {
+    const ranked = rankedPlayers(players, computed.stats)
+    return { pos: myPlayerId ? (positions(ranked, computed.stats)[myPlayerId] ?? null) : null, total: ranked.length }
+  }, [players, computed.stats, myPlayerId])
+  const myStats = myPlayerId ? computed.stats[myPlayerId] : undefined
 
   // mi cuenta, igual que "Tu cuenta" en Plata: el mes del próximo jueves
   const plataMonth = defaultMonth(events, today)
@@ -134,12 +145,26 @@ export function PerfilPage() {
       <Card flush>
         <div className="list perfil-me">
           <ListRow
-            leading={<Avatar id={me?.id ?? 'yo'} name={me?.name ?? '?'} size={44} me />}
+            leading={
+              me ? (
+                // tocar la foto es lo primero que uno prueba para cambiarla
+                <button
+                  type="button"
+                  className="perfil-me__photo"
+                  aria-label={me.photoUrl ? 'Cambiar foto' : 'Elegir foto'}
+                  onClick={() => setEditing('photo')}
+                >
+                  <Avatar id={me.id} name={me.name} size={44} me />
+                </button>
+              ) : (
+                <Avatar id="yo" name="?" size={44} me />
+              )
+            }
             title={<span className="t-strong">{me?.name ?? 'Sin jugador'}</span>}
             subtitle={me?.email ?? undefined}
             trailing={
               me && (
-                <Button variant="subtle" size="sm" aria-label="Editar nombre" onClick={() => setEditingName(true)}>
+                <Button variant="subtle" size="sm" aria-label="Editar foto y nombre" onClick={() => setEditing('name')}>
                   Editar
                 </Button>
               )
@@ -148,23 +173,24 @@ export function PerfilPage() {
         </div>
       </Card>
 
-      {/* una fila con su porqué, como "Tu cuenta" en Plata */}
-      <Section title="Prioridad">
-        <Card flush>
-          <div className="list">
-            <ListRow
-              title="Tu puntaje"
-              subtitle={`Jugaste ${mine.played} · quedaste afuera ${mine.out}`}
-              trailing={<span className="num t-strong">{mine.score < 0 ? `−${-mine.score}` : mine.score}</span>}
-              to="/reglas"
-              chevron
-            />
-          </div>
-        </Card>
-        <p className="t-footnote perfil-foot">
-          Cuenta las últimas {AVAILABILITY.ventana} fechas. Quedar afuera suma más que jugar.
-        </p>
-      </Section>
+      {myPlayerId && (
+        <Section title="Tus números">
+          <MyNumbers
+            playerId={myPlayerId}
+            mine={mine}
+            points={myStats?.points ?? 1000}
+            calibrating={myStats?.calibrating ?? true}
+            matches={myStats?.matches ?? 0}
+            wins={myStats?.wins ?? 0}
+            pos={ranking.pos}
+            total={ranking.total}
+          />
+          <p className="t-footnote perfil-foot">
+            Jugaste, afuera y prioridad: últimas {AVAILABILITY.ventana} fechas. Quedar afuera o ceder suma más que
+            jugar.
+          </p>
+        </Section>
+      )}
 
       {account && myPlayerId && (
         <Section title="Plata">
@@ -220,11 +246,12 @@ export function PerfilPage() {
 
       <p className="t-footnote t-center">Pádel Boedo</p>
 
-      {editingName && me && (
+      {editing && me && (
         <RenameSheet
-          initial={me.name}
+          player={me}
+          focusName={editing === 'name'}
           taken={players.filter((p) => p.id !== me.id).map((p) => p.name)}
-          onClose={() => setEditingName(false)}
+          onClose={() => setEditing(null)}
           onSave={(name) => data.renamePlayer(me.id, name)}
         />
       )}
@@ -241,29 +268,95 @@ export function PerfilPage() {
   )
 }
 
-// ---------- editar mi nombre ----------
+// ---------- mis números ----------
+
+const signedScore = (n: number) => (n < 0 ? `−${-n}` : String(n))
+
+// Lo de siempre (prioridad: últimas fechas) arriba y el ranking abajo, en una
+// tarjeta que lleva a la página del jugador. Toda la tarjeta se toca, pero el
+// único link es "Ver todo" (el lector de pantalla no lee los números como link).
+function MyNumbers({
+  playerId,
+  mine,
+  points,
+  calibrating,
+  matches,
+  wins,
+  pos,
+  total,
+}: {
+  playerId: string
+  mine: { played: number; out: number; score: number }
+  points: number
+  calibrating: boolean
+  matches: number
+  wins: number
+  pos: number | null
+  total: number
+}) {
+  return (
+    <Card flush className="perfil-numbers">
+      <div className="stat-row perfil-stats">
+        <Stat value={mine.played} label="Jugaste" />
+        {/* "afuera" ya suma las veces que quedaste afuera y las que cediste */}
+        <Stat value={mine.out} label="Afuera" />
+        <Stat value={signedScore(mine.score)} label="Prioridad" />
+      </div>
+      <div className="stat-row perfil-stats">
+        <div className="perfil-stat">
+          <Stat value={points} label="Puntos" />
+          {calibrating && <span className="perfil-stat__note">calibrando</span>}
+        </div>
+        <Stat
+          value={
+            pos ? (
+              <>
+                {pos}º<span className="perfil-stat__of"> de {total}</span>
+              </>
+            ) : (
+              '–'
+            )
+          }
+          label="Posición"
+        />
+        <Stat value={matches > 0 ? `${Math.round((wins / matches) * 100)}%` : '–'} label="Ganados" />
+      </div>
+      <div className="list">
+        <ListRow title="Ver todo" to={`/jugador/${playerId}`} chevron />
+      </div>
+    </Card>
+  )
+}
+
+// ---------- editar mi foto y mi nombre ----------
 
 function RenameSheet({
-  initial,
+  player,
+  focusName,
   taken,
   onClose,
   onSave,
 }: {
-  initial: string
+  player: Player
+  /** abierto con "Editar": el cursor va al nombre; tocando la foto, no (sin teclado) */
+  focusName: boolean
   taken: string[]
   onClose: () => void
   onSave: (name: string) => Promise<void>
 }) {
+  const initial = player.name
   const { run, busy } = useAction()
   const [name, setName] = useState(initial)
-  const inputRef = useFocusOnOpen<HTMLInputElement>(true)
+  // con la foto subiendo no se guarda el nombre: el último en terminar pisaría al otro
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const inputRef = useFocusOnOpen<HTMLInputElement>(focusName)
   const clean = name.trim()
   const changed = clean.length > 0 && clean !== initial
   const duplicate = changed && taken.some((t) => t.trim().toLowerCase() === clean.toLowerCase())
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!changed || duplicate) return
+    if (!changed || duplicate || photoBusy) return
     const ok = await run(async () => {
       await onSave(clean)
       return true
@@ -275,13 +368,21 @@ function RenameSheet({
     <Sheet
       open
       onClose={onClose}
-      title="Tu nombre"
+      title="Tu perfil"
       footer={
-        <Button type="submit" form="perfil-rename" variant="primary" block loading={busy} disabled={!changed || duplicate}>
+        <Button
+          type="submit"
+          form="perfil-rename"
+          variant="primary"
+          block
+          loading={busy}
+          disabled={!changed || duplicate || photoBusy}
+        >
           Guardar
         </Button>
       }
     >
+      <PhotoPicker player={player} me disabled={busy} onBusyChange={setPhotoBusy} />
       <form id="perfil-rename" className="stack" onSubmit={submit}>
         <Field label="Nombre">
           <input

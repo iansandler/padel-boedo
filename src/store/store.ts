@@ -53,6 +53,10 @@ export interface Store {
   setAbonoConfig(groupId: string, weekday: number | null, cupos: number): Promise<void>
   load(groupId: string): Promise<GroupData>
   savePlayer(p: Player, groupId: string): Promise<void>
+  /** sube la foto de un jugador (ya achicada) y devuelve su URL pública */
+  uploadPlayerPhoto(playerId: string, photo: Blob): Promise<string>
+  /** borra una foto vieja (si no se puede, queda: no rompe nada) */
+  deletePlayerPhoto(url: string): Promise<void>
   saveMatch(m: Match, groupId: string): Promise<void>
   deleteMatch(id: string): Promise<void>
   saveEvent(e: PadelEvent, groupId: string): Promise<void>

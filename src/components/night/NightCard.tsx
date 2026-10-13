@@ -15,8 +15,7 @@ import { MarksSheet } from './MarksSheet'
 import { NightMenuSheet, type NightMenuAction } from './NightMenuSheet'
 import { PairsSheet } from './PairsSheet'
 import { ResultSheet } from './ResultSheet'
-import { NudgeLine, type NudgeType } from './ShareNudge'
-import { nightShareText, recoveryOf, teamName, useNight, type NightInfo } from './useNight'
+import { calibratingNote, nightShareText, recoveryOf, teamName, useNight, type NightInfo } from './useNight'
 import { FiguraLine, VoteButton } from './VoteBlock'
 import { WhySheet } from './WhySheet'
 
@@ -24,7 +23,6 @@ import { WhySheet } from './WhySheet'
 // mode: full = la tarjeta entera; compact = la última jugada, debajo de la
 // próxima (sin el detalle de afuera/cedió/faltó: está en /fecha); strip = una
 // noche que jugué y nadie cerró, como franja arriba de la próxima.
-// nudge: el aviso "para el grupo" de esta fecha, al pie de la tarjeta.
 // showTitle: false en /fecha, donde el día ya está en la barra.
 
 type SheetState =
@@ -44,14 +42,10 @@ const RESULT_FROM_HOUR = 18
 export function NightCard({
   event,
   mode = 'full',
-  nudge,
-  onNudgeDone,
   showTitle = true,
 }: {
   event: PadelEvent
   mode?: NightCardMode
-  nudge?: NudgeType
-  onNudgeDone?: () => void
   showTitle?: boolean
 }) {
   const night = useNight(event)
@@ -219,11 +213,12 @@ export function NightCard({
               />
             ))}
             <NightPeople night={night} compact={compact} />
-            {/* se cerró sola: que se vea, y corregirla a un toque */}
+            {/* se cerró sola: que se vea, y corregirla a un toque (p. ej. una noche
+                vieja cerrada con el partido: quien no jugó quedó "Afuera" y puede haber cedido) */}
             {event.notes === AUTO_CLOSE_NOTE && (
               <div className="row spread">
                 <span className="t-footnote">
-                  {night.matches.length ? 'Se cerró sola con el partido' : 'Se cerró sola con la lista'}
+                  {night.matches.length ? 'Se cerró sola con el resultado' : 'Se cerró sola con la lista'}
                 </span>
                 <Button variant="subtle" size="sm" onClick={() => setSheet({ kind: 'marks' })}>
                   Corregir
@@ -242,10 +237,6 @@ export function NightCard({
 
         {/* suspendida */}
         {phase === 'suspendida' && <SuspendedInfo night={night} />}
-
-        {nudge && (
-          <NudgeLine key={`${event.id}:${nudge}`} night={night} type={nudge} onDone={onNudgeDone ?? (() => {})} />
-        )}
       </Card>
       {sheets}
     </>
@@ -473,6 +464,9 @@ function PairsView({ night }: { night: NightInfo }) {
 }
 
 function PairsBlock({ night, onChange }: { night: NightInfo; onChange: () => void }) {
+  const { computed } = useData()
+  // con pocos partidos el % es una aproximación: se dice quién la hace dudosa
+  const calibrating = night.pairs && calibratingNote(night.pairs.flat(), computed, night.names)
   if (!night.pairs) {
     return (
       <Button block onClick={onChange}>
@@ -489,6 +483,7 @@ function PairsBlock({ night, onChange }: { night: NightInfo; onChange: () => voi
         </Button>
       </div>
       <PairsView night={night} />
+      {calibrating && <div className="t-footnote">{calibrating}</div>}
     </div>
   )
 }

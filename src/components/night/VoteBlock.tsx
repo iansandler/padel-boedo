@@ -6,7 +6,8 @@ import { errorMessage } from '../../lib/useAction'
 import type { NightInfo } from './useNight'
 
 // Figura de la noche: voto anónimo 1-10, pura estadística (no toca ranking
-// ni prioridad).
+// ni prioridad). Votan solo los que jugaron esa noche; el resultado (la
+// figura) lo ve cualquiera.
 
 export function FiguraLine({ night }: { night: NightInfo }) {
   const { voteSummary } = useData()
@@ -28,6 +29,8 @@ export function VoteButton({ night }: { night: NightInfo }) {
   const { show } = useToast()
   const [open, setOpen] = useState(false)
   const [mine, setMine] = useState<Record<string, number>>({})
+  // quien no jugó esa noche no vota (ni ve el botón): no vio el partido
+  if (!data.myPlayerId || !night.played.includes(data.myPlayerId)) return null
   const targets = night.played.filter((id) => id !== data.myPlayerId)
   if (targets.length === 0) return null
 
