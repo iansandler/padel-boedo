@@ -18,7 +18,7 @@ export function BottomNav({ dots = {} }: { dots?: Record<string, boolean> }) {
       {tabs.map((t) => (
         <NavLink key={t.to} to={t.to} className={`bottom-nav__item${isActive(t) ? ' active' : ''}`} end>
           <span className="bottom-nav__icon">
-            <t.icon size={22} strokeWidth={isActive(t) ? 2.3 : 2} aria-hidden />
+            <t.icon size={23} strokeWidth={isActive(t) ? 2 : 1.6} aria-hidden />
             {dots[t.to] && <span className="bottom-nav__dot" aria-label="Pendiente" />}
           </span>
           {t.label}

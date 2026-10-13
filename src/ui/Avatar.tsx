@@ -2,10 +2,9 @@
 import { Plus } from 'lucide-react'
 import type { CSSProperties } from 'react'
 
-// Avatar de iniciales con un color fijo por jugador (mismo color en todos
-// los dispositivos: sale de un hash del id).
+// Avatar de iniciales, neutro (sin un color por jugador: el color en esta app
+// significa algo). "Vos" va en tinta invertida.
 
-const HUES = ['#5b9cff', '#ff9f43', '#b38bff', '#3fd0c9', '#ff7eb3', '#e5b93a', '#8ad86b', '#ff8a6b']
 const SKIP = new Set(['el', 'la', 'los', 'las', 'de', 'del'])
 
 export function initials(name: string): string {
@@ -14,30 +13,22 @@ export function initials(name: string): string {
     .split(/\s+/)
     .filter((w) => w && !SKIP.has(w.toLowerCase()))
   if (words.length === 0) return '?'
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
+  // una sola palabra: una letra, como iOS ("IA" se leía como "inteligencia artificial")
+  if (words.length === 1) return words[0][0].toUpperCase()
   return (words[0][0] + words[1][0]).toUpperCase()
 }
 
-export function hueOf(id: string): string {
-  let h = 0
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
-  return HUES[h % HUES.length]
-}
-
 type AvatarProps = {
+  /** identifica al jugador (estable; hoy no cambia el dibujo) */
   id: string
   name: string
   size?: number
   me?: boolean
 }
 
-export function Avatar({ id, name, size = 40, me }: AvatarProps) {
+export function Avatar({ name, size = 40, me }: AvatarProps) {
   return (
-    <span
-      className={`avatar${me ? ' avatar--me' : ''}`}
-      style={{ '--size': `${size}px`, '--hue': hueOf(id) } as CSSProperties}
-      aria-hidden
-    >
+    <span className={`avatar${me ? ' avatar--me' : ''}`} style={{ '--size': `${size}px` } as CSSProperties} aria-hidden>
       {initials(name)}
     </span>
   )
@@ -46,7 +37,7 @@ export function Avatar({ id, name, size = 40, me }: AvatarProps) {
 export function EmptyAvatar({ size = 40 }: { size?: number }) {
   return (
     <span className="avatar avatar--empty" style={{ '--size': `${size}px` } as CSSProperties} aria-hidden>
-      <Plus size={size * 0.45} strokeWidth={2} />
+      <Plus size={size * 0.42} strokeWidth={1.75} />
     </span>
   )
 }

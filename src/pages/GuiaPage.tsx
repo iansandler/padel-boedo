@@ -1,26 +1,22 @@
-import { CalendarDays, Smartphone, Trophy, type LucideIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Button } from '../ui'
-import { markGuiaVista } from './perfil/guia'
+import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Button, PageHeader } from '../ui'
+import { guiaVista, markGuiaVista } from './perfil/guia'
 import '../styles/perfil.css'
 
-// Guía rápida: 3 pasos, salteable. Se ve sola después de entrar por primera
-// vez (ver AccesoPage) y se puede volver a ver desde Perfil.
+// Guía rápida: una sola pantalla, se lee de un vistazo. La ve sola el que se
+// crea la cuenta (ver AccesoPage) y se puede volver a ver desde Perfil.
 
-type Step = { icon: LucideIcon; title: string; lines: string[] }
-
-const STEPS: Step[] = [
-  { icon: CalendarDays, title: 'Anotate', lines: ['Desde el lunes, tocá Me anoto.'] },
-  { icon: Trophy, title: 'Cargá el resultado', lines: ['Después del partido, en unos pocos toques.'] },
+const STEPS: { title: string; line: string }[] = [
+  { title: 'Anotate el lunes', line: 'La lista abre el lunes y los del lunes van primero.' },
+  { title: 'Mirá si entrás', line: 'Si venís quedando afuera, tenés prioridad. Si no podés ir, bajate desde la app.' },
   {
-    icon: Smartphone,
-    title: 'Instalala',
-    lines: ['iPhone (Safari): Compartir → Agregar a inicio.', 'Android: menú ⋮ → Instalar app.'],
+    title: 'Después del partido',
+    line: 'Cualquiera carga el resultado. Si nadie lo hace, la noche se cierra sola con la lista.',
   },
 ]
 
-// ya instalada como app: el paso de instalar sobra
+// ya instalada como app: el consejo de instalar sobra
 function isInstalled(): boolean {
   try {
     const nav = navigator as Navigator & { standalone?: boolean }
@@ -30,72 +26,71 @@ function isInstalled(): boolean {
   }
 }
 
-const SWIPE_PX = 50
+// a dónde volver: la URL que abrió el recién llegado (ej. el link de WhatsApp)
+function nextPath(state: unknown): string | null {
+  const next = (state as { next?: unknown } | null)?.next
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/guia')) return null
+  return next
+}
+
+function Steps({ installed }: { installed: boolean }) {
+  return (
+    <>
+      <ol className="perfil-steps">
+        {STEPS.map((s, i) => (
+          <li className="perfil-step" key={s.title}>
+            <span className="perfil-step__n num" aria-hidden>
+              {i + 1}
+            </span>
+            <div className="perfil-step__text">
+              <h2 className="t-title-3">{s.title}</h2>
+              <p className="t-subhead">{s.line}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {!installed && (
+        <p className="t-footnote">
+          Para tenerla a mano: en iPhone, Compartir → Agregar a pantalla de inicio. En Android, ⋮ → Instalar app.
+        </p>
+      )}
+    </>
+  )
+}
 
 export function GuiaPage() {
   const navigate = useNavigate()
-  const [steps] = useState(() => (isInstalled() ? STEPS.slice(0, 2) : STEPS))
-  const [index, setIndex] = useState(0)
-  const touchX = useRef<number | null>(null)
-
-  const step = steps[index]
-  const last = index === steps.length - 1
+  const location = useLocation()
+  const [installed] = useState(isInstalled)
+  // primera vez: pantalla sola con "Empezar"; desde Perfil, una página más
+  const [firstRun] = useState(() => !guiaVista())
+  const next = nextPath(location.state)
 
   const done = () => {
     markGuiaVista()
-    navigate('/')
+    // viniendo del registro, la guía no queda en la historia
+    if (next) navigate(next, { replace: true })
+    else navigate('/')
   }
-  const next = () => (last ? done() : setIndex(index + 1))
-  const prev = () => setIndex(Math.max(0, index - 1))
+
+  if (!firstRun)
+    return (
+      <main className="page">
+        <PageHeader back="/perfil" title="Guía rápida" />
+        <Steps installed={installed} />
+      </main>
+    )
 
   return (
-    <main
-      className="page page--bare perfil-guide"
-      onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
-      onTouchEnd={(e) => {
-        if (touchX.current === null) return
-        const dx = e.changedTouches[0].clientX - touchX.current
-        touchX.current = null
-        if (dx < -SWIPE_PX && !last) next()
-        else if (dx > SWIPE_PX) prev()
-      }}
-    >
-      <div className="perfil-guide__top">
-        {!last && (
-          <Button variant="tertiary" onClick={done}>
-            Saltear
-          </Button>
-        )}
+    <main className="page page--bare perfil-guide">
+      <div className="perfil-guide__body">
+        <h1 className="page-header__title">Cómo funciona</h1>
+        <Steps installed={installed} />
       </div>
 
-      {/* la región viva queda fija; adentro cambia el paso (y se anuncia) */}
-      <div aria-live="polite">
-        <div className="perfil-guide__step" key={index}>
-          <span className="perfil-guide__icon" aria-hidden>
-            <step.icon size={52} strokeWidth={1.8} />
-          </span>
-          <h1 className="t-title-2">{step.title}</h1>
-          {step.lines.map((line) => (
-            <p className="perfil-guide__line" key={line}>
-              {line}
-            </p>
-          ))}
-        </div>
-      </div>
-
-      <div className="stack stack--lg">
-        <div className="perfil-dots" aria-hidden>
-          {steps.map((s, i) => (
-            <span key={s.title} className={`perfil-dot${i === index ? ' perfil-dot--on' : ''}`} />
-          ))}
-        </div>
-        <span className="sr-only">
-          Paso {index + 1} de {steps.length}
-        </span>
-        <Button variant="primary" size="lg" block onClick={next}>
-          {last ? 'Empezar' : 'Siguiente'}
-        </Button>
-      </div>
+      <Button variant="primary" size="lg" block onClick={done}>
+        Empezar
+      </Button>
     </main>
   )
 }

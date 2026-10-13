@@ -1,10 +1,25 @@
-import { UserPlus, Users } from 'lucide-react'
+import { Share2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useData } from '../context/DataContext'
+import { APP_URL, shareText } from '../lib/share'
 import { useAction } from '../lib/useAction'
 import type { Player } from '../lib/types'
-import { Avatar, Button, Card, EmptyState, Field, ListRow, Notice, PageHeader, Pill, Sheet, Switch } from '../ui'
+import {
+  Avatar,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  IconButton,
+  ListRow,
+  Notice,
+  PageHeader,
+  Pill,
+  Sheet,
+  Switch,
+  useToast,
+} from '../ui'
 import { useFocusOnOpen } from './perfil/useFocusOnOpen'
 import '../styles/perfil.css'
 
@@ -17,6 +32,7 @@ export function JugadoresPage() {
   const { players, myPlayerId, addPlayer } = useData()
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const { show } = useToast()
 
   const sorted = useMemo(
     () =>
@@ -26,22 +42,34 @@ export function JugadoresPage() {
     [players],
   )
   const activeCount = players.filter((p) => p.active).length
+  // activos que todavía no entraron a la app (sin email): arriba, el total y el link
+  const sinCuenta = players.filter((p) => p.active && !p.email).length
   const editing = players.find((p) => p.id === editingId) ?? null
+
+  // el link va al grupo de WhatsApp: cada uno entra y elige su nombre
+  const invite = async () => {
+    const r = await shareText(`Entrá a la app del pádel y elegí tu nombre: ${APP_URL}`)
+    if (r === 'copied') show('Copiado para pegar en WhatsApp')
+  }
 
   return (
     <main className="page">
       <PageHeader
         back="/perfil"
         title="Jugadores"
-        subtitle={players.length > 0 ? `${activeCount} ${activeCount === 1 ? 'activo' : 'activos'}` : undefined}
+        subtitle={
+          players.length > 0
+            ? `${activeCount} ${activeCount === 1 ? 'activo' : 'activos'}` +
+              (sinCuenta > 0 ? ` · ${sinCuenta} sin entrar a la app` : '')
+            : undefined
+        }
+        actions={
+          sinCuenta > 0 && <IconButton icon={Share2} label="Mandar el link de la app" onClick={() => void invite()} />
+        }
       />
 
-      <Button variant="primary" icon={UserPlus} block onClick={() => setAdding(true)}>
-        Agregar jugador
-      </Button>
-
       {sorted.length === 0 ? (
-        <EmptyState icon={Users} title="Todavía no hay jugadores" />
+        <EmptyState title="Todavía no hay jugadores" />
       ) : (
         <Card flush>
           <div className="list">
@@ -49,9 +77,10 @@ export function JugadoresPage() {
               <ListRow
                 key={p.id}
                 avatar
+                me={p.id === myPlayerId}
                 leading={<Avatar id={p.id} name={p.name} me={p.id === myPlayerId} />}
-                title={p.id === myPlayerId ? `${p.name} (vos)` : p.name}
-                subtitle={p.email ?? 'Sin cuenta'}
+                title={p.name}
+                subtitle={p.email ?? (p.active ? 'Todavía no entró' : undefined)}
                 trailing={!p.active ? <Pill>Inactivo</Pill> : undefined}
                 chevron
                 onClick={() => setEditingId(p.id)}
@@ -60,6 +89,11 @@ export function JugadoresPage() {
           </div>
         </Card>
       )}
+
+      {/* una vez al año: al pie, sin competir con la lista */}
+      <Button block onClick={() => setAdding(true)}>
+        Agregar jugador
+      </Button>
 
       <AddPlayerSheet
         open={adding}
@@ -81,7 +115,7 @@ function AddPlayerSheet({
   open: boolean
   onClose: () => void
   players: Player[]
-  onAdd: (name: string) => Promise<void>
+  onAdd: (name: string) => Promise<unknown>
 }) {
   const { run, busy } = useAction()
   const [name, setName] = useState('')

@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 
-type Variant = 'primary' | 'secondary' | 'tonal' | 'tertiary' | 'ghost' | 'danger'
+type Variant = 'primary' | 'secondary' | 'tonal' | 'tertiary' | 'subtle' | 'ghost' | 'danger'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant
@@ -36,7 +36,7 @@ export function Button({
     .join(' ')
   return (
     <button type={type} className={cls} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
-      {Icon && <Icon size={size === 'sm' ? 16 : 18} strokeWidth={2.2} aria-hidden />}
+      {Icon && <Icon size={size === 'sm' ? 16 : 18} strokeWidth={2} aria-hidden />}
       {children && <span>{children}</span>}
       {loading && <span className="spinner" aria-hidden />}
     </button>
@@ -59,7 +59,7 @@ export function IconButton({ icon: Icon, label, tonal, size = 22, className, typ
       title={label}
       {...rest}
     >
-      <Icon size={size} strokeWidth={2} aria-hidden />
+      <Icon size={size} strokeWidth={1.75} aria-hidden />
     </button>
   )
 }

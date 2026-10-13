@@ -1,9 +1,9 @@
-import { Trash2, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useState } from 'react'
 import { useData } from '../../context/DataContext'
 import { money, monthName } from '../../lib/format'
 import { newId, type AbonoMonth, type Pair } from '../../lib/types'
-import { Avatar, AvatarStack, Button, Chip, Field, IconButton, ListRow, MoneyInput, Sheet, Switch } from '../../ui'
+import { Button, Chip, Field, IconButton, ListRow, MoneyInput, Sheet, Switch } from '../../ui'
 import { byName, type ConfigDraft, type PlataModel } from './model'
 import { useSheetAction } from './useSheetAction'
 
@@ -14,10 +14,13 @@ export function ConfigSheet({
   model,
   draft,
   onClose,
+  onSaved,
 }: {
   model: PlataModel
   draft?: ConfigDraft
   onClose: () => void
+  /** después de guardar (si no se pasa, cierra) */
+  onSaved?: (firstTime: boolean) => void
 }) {
   const data = useData()
   const { go, busy, error } = useSheetAction()
@@ -85,7 +88,9 @@ export function ConfigSheet({
       memberIds: members,
       pairs: fixed && showPairs ? pairs : [],
     }
-    if (await go(() => data.saveAbonoMonth(m), 'Mes guardado')) onClose()
+    if (!(await go(() => data.saveAbonoMonth(m), 'Mes guardado'))) return
+    if (onSaved) onSaved(!saved)
+    else onClose()
   }
 
   const remove = async () => {
@@ -126,7 +131,7 @@ export function ConfigSheet({
                 </Button>
               </div>
             ) : (
-              <Button variant="tertiary" icon={Trash2} className="plata-danger-text" onClick={() => setConfirmDelete(true)}>
+              <Button variant="subtle" className="plata-danger-text" onClick={() => setConfirmDelete(true)}>
                 Borrar mes
               </Button>
             ))}
@@ -137,10 +142,10 @@ export function ConfigSheet({
         <Field label="Precio del mes">
           <MoneyInput value={cost} onChange={setCost} placeholder="180.000" ariaLabel="Precio del mes" />
         </Field>
-        <p className="t-footnote">Precio lleno. Lo a favor ya se descuenta solo.</p>
+        <p className="t-footnote">Lo que cobra el club por el mes entero. Si quedó algo a favor, se descuenta solo.</p>
         {model.nights > 0 && (
           <p className="t-footnote num">
-            {model.nights} jueves{perNight > 0 && ` · ${money(perNight)} la noche`}
+            {model.nights} jueves{perNight > 0 && ` · ${money(perNight)} por noche`}
           </p>
         )}
         {priceChanged && model.hasPlayedNights && saved && (
@@ -152,12 +157,7 @@ export function ConfigSheet({
         <span className="field__label num">Abonados · {members.length}</span>
         <div className="chips">
           {candidates.map((id) => (
-            <Chip
-              key={id}
-              selected={members.includes(id)}
-              onClick={() => toggleMember(id)}
-              leading={<Avatar id={id} name={model.name(id)} size={30} />}
-            >
+            <Chip key={id} selected={members.includes(id)} onClick={() => toggleMember(id)}>
               {model.name(id)}
             </Chip>
           ))}
@@ -168,6 +168,7 @@ export function ConfigSheet({
         <div className="stack stack--sm">
           <Switch checked={fixed} onChange={setFixedPairs}>
             <span className="t-strong">Parejas fijas</span>
+            <div className="t-footnote">Se anotan y entran de a dos</div>
           </Switch>
           {fixed && pairs.length > 0 && (
             <div className="plata-box">
@@ -175,7 +176,6 @@ export function ConfigSheet({
                 {pairs.map((p, i) => (
                   <ListRow
                     key={p.join('|')}
-                    leading={<AvatarStack people={p.map((id) => ({ id, name: model.name(id) }))} />}
                     title={`${model.name(p[0])} y ${model.name(p[1])}`}
                     trailing={
                       <IconButton
@@ -198,12 +198,7 @@ export function ConfigSheet({
               </span>
               <div className="chips">
                 {free.map((id) => (
-                  <Chip
-                    key={id}
-                    selected={pick === id}
-                    onClick={() => tapFree(id)}
-                    leading={<Avatar id={id} name={model.name(id)} size={30} />}
-                  >
+                  <Chip key={id} selected={pick === id} onClick={() => tapFree(id)}>
                     {model.name(id)}
                   </Chip>
                 ))}

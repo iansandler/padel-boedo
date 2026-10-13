@@ -4,13 +4,29 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#f2f2f4" />
+    <!-- apariencia antes del primer pintado (misma lógica que src/lib/theme.ts) -->
+    <script>
+      try {
+        var t = localStorage.getItem('padel.theme')
+        if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        if (t === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0b0b0c')
+        }
+      } catch (e) {}
+    </script>
     <meta name="description" content="El abono del jueves, organizado: cupos, parejas, plata y ranking" />
+    <!-- vista previa del link (WhatsApp y demás) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_AR" />
+    <meta property="og:title" content="Pádel Boedo" />
+    <meta property="og:description" content="Anotate al jueves, mirá si entrás y cuánto te toca poner" />
+    <meta property="og:image" content="https://padel-boedo.vercel.app/icon-512.png" />
     <!-- iOS: PWA en pantalla de inicio -->
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Pádel Boedo" />
     <title>Pádel Boedo</title>
   </head>

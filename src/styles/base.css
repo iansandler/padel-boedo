@@ -19,7 +19,10 @@ body {
   font-family: var(--font);
   font-size: var(--fs-body);
   line-height: 1.4;
+  letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 html:has(dialog[open]) {
@@ -135,22 +138,24 @@ textarea {
 
 .t-display {
   font-size: var(--fs-display);
-  line-height: 1.15;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-weight: var(--w-bold);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
 .t-title-2 {
   font-size: var(--fs-title-2);
   line-height: 1.25;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: var(--w-semibold);
+  letter-spacing: -0.015em;
 }
 
 .t-title-3 {
   font-size: var(--fs-title-3);
   line-height: 1.3;
-  font-weight: 650;
+  font-weight: var(--w-semibold);
+  letter-spacing: -0.01em;
 }
 
 .t-subhead {
@@ -164,8 +169,17 @@ textarea {
 }
 
 .t-strong {
-  font-weight: 650;
+  font-weight: var(--w-semibold);
   color: var(--text-1);
+}
+
+/* rótulo chico en mayúsculas (encabezados de sección, etiquetas de datos) */
+.t-label {
+  font-size: var(--fs-micro);
+  font-weight: var(--w-semibold);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 
 .t-positive {

@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'Pádel Boedo',
         description: 'El abono del jueves, organizado: cupos, parejas, plata y ranking',
         lang: 'es',
-        theme_color: '#0b0f17',
-        background_color: '#0b0f17',
+        theme_color: '#f2f2f4',
+        background_color: '#f2f2f4',
         display: 'standalone',
         start_url: '/',
         icons: [

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { availabilityOf } from './priority'
 import {
+  autoCloseDay,
+  autoClosePlan,
+  closesByItself,
   defaultMarks,
   matchesOfNight,
   nightPhase,
@@ -116,5 +120,93 @@ describe('estado de cada fecha', () => {
     const sameDay = { id: 'm2', date: '2026-10-08', teamA: ['a', 'b'], teamB: ['c', 'd'], sets: [], createdAt: '2' } as Match
     const other = { id: 'm3', date: '2026-10-08', teamA: ['a', 'b'], teamB: ['c', 'd'], sets: [], createdAt: '3', eventId: 'y' } as Match
     expect(matchesOfNight(e, [linked, sameDay, other]).map((m) => m.id)).toEqual(['m1', 'm2'])
+  })
+})
+
+describe('"Avisó" por WhatsApp al cerrar', () => {
+  it('avisó antes: baja del día anterior; con reemplazo no penaliza', () => {
+    const signups = [su('a', 'anotado'), su('b', 'anotado'), su('c', 'anotado'), su('d', 'anotado'), su('e', 'anotado')]
+    const marks = { a: 'aviso_antes', b: 'jugo', c: 'jugo', d: 'jugo', e: 'jugo' } as const
+    const changes = resolveNightStatuses('ev1', signups, marks, '2026-10-16T10:00:00Z', '2026-10-15')
+    const a = changes.find((s) => s.playerId === 'a')!
+    expect(a.status).toBe('baja')
+    expect(a.cancelledAt).toBe('2026-10-14T15:00:00Z')
+    const after = signups.map((s) => changes.find((c) => c.id === s.id) ?? s)
+    const played = ev({ status: 'jugada' })
+    expect(availabilityOf('a', [{ event: played, signups: after }]).penalty).toBe(0)
+  })
+
+  it('avisó el mismo día: −2 aunque haya reemplazo', () => {
+    const signups = [su('a', 'anotado'), su('b', 'anotado'), su('c', 'anotado'), su('d', 'anotado'), su('e', 'anotado')]
+    const marks = { a: 'aviso_dia', b: 'jugo', c: 'jugo', d: 'jugo', e: 'jugo' } as const
+    const changes = resolveNightStatuses('ev1', signups, marks, '2026-10-16T10:00:00Z', '2026-10-15')
+    const after = signups.map((s) => changes.find((c) => c.id === s.id) ?? s)
+    expect(after[0].cancelledAt).toBe('2026-10-15T15:00:00Z')
+    expect(availabilityOf('a', [{ event: ev({ status: 'jugada' }), signups: after }]).penalty).toBe(2)
+  })
+})
+
+describe('cierre automático', () => {
+  const base = { abonoMonths: [], rankingPoints: {} as Record<string, number> }
+  const five = () => [
+    su('a', 'anotado', { createdAt: '2026-10-12T10:00:00Z' }),
+    su('b', 'anotado', { createdAt: '2026-10-12T10:01:00Z' }),
+    su('c', 'anotado', { createdAt: '2026-10-12T10:02:00Z' }),
+    su('d', 'anotado', { createdAt: '2026-10-12T10:03:00Z' }),
+    su('e', 'anotado', { createdAt: '2026-10-13T10:00:00Z' }), // martes: queda en espera
+  ]
+
+  it('sin partido: recién el lunes siguiente, la lista jugó y la espera quedó afuera', () => {
+    const e = ev()
+    expect(autoCloseDay(e)).toBe('2026-10-19')
+    const input = { ...base, events: [e], signups: five(), matches: [] }
+    expect(autoClosePlan({ ...input, today: '2026-10-18' })).toEqual([])
+    const [plan] = autoClosePlan({ ...input, today: '2026-10-19' })
+    expect(plan.reason).toBe('lunes')
+    expect(plan.marks).toEqual({ a: 'jugo', b: 'jugo', c: 'jugo', d: 'jugo', e: 'afuera' })
+  })
+
+  it('con partido: apenas pasa el día, y suma al invitado que jugó', () => {
+    const e = ev()
+    const signups = five().slice(0, 3) // a, b, c anotados; jugó un invitado
+    const m = { id: 'm', date: '2026-10-15', teamA: ['a', 'b'], teamB: ['c', 'guest'], sets: [], createdAt: '1' } as Match
+    const [plan] = autoClosePlan({ ...base, events: [e], signups, matches: [m], today: '2026-10-16' })
+    expect(plan.reason).toBe('partido')
+    expect(plan.marks).toEqual({ a: 'jugo', b: 'jugo', c: 'jugo', guest: 'jugo' })
+  })
+
+  it('no adivina: alguien de la lista no está en el partido → queda para una persona', () => {
+    const m = { id: 'm', date: '2026-10-15', teamA: ['a', 'b'], teamB: ['c', 'x'], sets: [], createdAt: '1' } as Match
+    expect(autoClosePlan({ ...base, events: [ev()], signups: five(), matches: [m], today: '2026-10-30' })).toEqual([])
+  })
+
+  it('no adivina: lista incompleta y sin partido', () => {
+    expect(autoClosePlan({ ...base, events: [ev()], signups: five().slice(0, 3), matches: [], today: '2026-10-30' })).toEqual([])
+    expect(closesByItself(ev(), 3)).toBe(false)
+    expect(closesByItself(ev(), 4)).toBe(true)
+  })
+
+  it('no toca noches viejas, cerradas o suspendidas', () => {
+    const old = ev({ id: 'old', date: '2026-10-08' })
+    const done = ev({ id: 'done', status: 'jugada' })
+    const rain = ev({ id: 'rain', date: '2026-10-22', status: 'cancelada' })
+    const signups = five().map((s) => ({ ...s, eventId: 'old' }))
+    expect(autoClosePlan({ ...base, events: [old, done, rain], signups, matches: [], today: '2026-11-30' })).toEqual([])
+    expect(closesByItself(old, 4)).toBe(false)
+  })
+
+  it('en orden: la noche siguiente ya ve a la anterior como jugada (el que quedó afuera entra)', () => {
+    const n1 = ev({ id: 'n1', date: '2026-10-15' })
+    const n2 = ev({ id: 'n2', date: '2026-10-22' })
+    const signups = [
+      ...five().map((s) => ({ ...s, eventId: 'n1' })),
+      // el 22 se anotan los 5 el mismo lunes: e quedó afuera el 15 → +2, entra
+      ...['a', 'b', 'c', 'd', 'e'].map((p, i) =>
+        su(p, 'anotado', { eventId: 'n2', createdAt: `2026-10-19T10:0${i}:00Z` }),
+      ),
+    ]
+    const plan = autoClosePlan({ ...base, events: [n1, n2], signups, matches: [], today: '2026-10-26' })
+    expect(plan.map((p) => p.event.id)).toEqual(['n1', 'n2'])
+    expect(plan[1].marks.e).toBe('jugo')
   })
 })

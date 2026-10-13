@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useData } from '../../context/DataContext'
 import { atNoon, shiftMonth, todayAR } from '../../lib/dates'
-import { fmtDay, money } from '../../lib/format'
+import { fmtDay, money, monthName } from '../../lib/format'
+import { APP_URL } from '../../lib/share'
 import {
   abonoNightsInMonth,
   aporteSugerido,
@@ -128,6 +129,8 @@ export function buildPlataModel(
 
   const ids = new Set<string>(members)
   for (const e of monthLedger) ids.add(e.playerId)
+  // los que arrastran saldo (un invitado que no pagó, un ex abonado) no desaparecen al cambiar de mes
+  for (const [pid, v] of Object.entries(totals)) if (Math.abs(v) >= 100 && names[pid]) ids.add(pid)
   const rowIds = [...ids].sort(
     (a, b) => Number(members.has(b)) - Number(members.has(a)) || name(a).localeCompare(name(b), 'es'),
   )
@@ -205,6 +208,48 @@ export function oweLine(m: PlataModel, pid: string, self: boolean): Owe | null {
   return { text: self ? 'Ya pusiste tu parte' : 'Ya puso su parte' }
 }
 
+export type MonthStatus =
+  | { kind: 'due'; caption: string; amount: number; detail: string } // tiene que poner algo
+  | { kind: 'paid'; detail: string; extra?: string } // ya puso su parte del mes
+  | { kind: 'unset'; title: string } // el mes no tiene precio todavía
+  | { kind: 'balance' } // sin cuota: se muestra el saldo
+
+/** lo que importa de mi cuenta este mes, en una sola cifra */
+export function monthStatus(m: PlataModel, pid: string): MonthStatus {
+  const month = monthName(m.month)
+  const prev = monthName(m.prev)
+  const due = m.toPay(pid)
+  if (m.isMember(pid) && m.configured) {
+    const aporte = Math.round(m.aporte(pid) ?? 0)
+    const paid = Math.round(m.paid(pid))
+    if (due > 0) {
+      const members = m.abonoMonth?.memberIds.length ?? 0
+      const share = members > 0 ? Math.round((m.abonoMonth?.cost ?? 0) / members) : aporte
+      const diff = aporte - share
+      // lo que viene de antes, neutro: sirve si jugó de más y si no pagó
+      let detail = `Tu parte de ${month}`
+      if (paid > 0) detail = `Ya pusiste ${money(paid)} de ${money(aporte)}`
+      else if (diff >= 100) detail = `Tu parte ${money(share)} + ${money(diff)} pendiente de ${prev}`
+      else if (diff <= -100) detail = `Tu parte ${money(share)} − ${money(-diff)} a favor de ${prev}`
+      return { kind: 'due', caption: 'Te toca poner', amount: due, detail }
+    }
+    const bal = Math.round(m.balance(pid))
+    const extra =
+      bal >= 100
+        ? `Te quedan ${money(bal)} a favor`
+        : bal <= -100
+          ? `Jugaste ${money(-bal)} de más: se suma a ${monthName(m.next)}`
+          : undefined
+    if (paid > 0) return { kind: 'paid', detail: `Pusiste ${money(paid)} para ${month}`, extra }
+    return { kind: 'paid', detail: `Este mes no te toca poner nada`, extra }
+  }
+  if (due > 0) return { kind: 'due', caption: 'Debés', amount: due, detail: 'Por las fechas que jugaste' }
+  if (m.isMember(pid) || (!m.abonoMonth && !m.configured)) {
+    if (!m.configured) return { kind: 'unset', title: `Todavía no está el monto de ${month}` }
+  }
+  return { kind: 'balance' }
+}
+
 /** "+$5.000" · "−$5.000" · "$0" */
 export function signedMoney(n: number): string {
   const v = Math.round(n)
@@ -220,4 +265,24 @@ export function byName(m: PlataModel, me?: string | null) {
 /** "jue 8 oct · Suspendida" / "jue 8 oct · Club X" */
 export function creditTitle(e: PadelEvent): string {
   return `${fmtDay(e.date)} · ${e.venue || 'Suspendida'}`
+}
+
+/** para el grupo de WhatsApp: a principio de mes cuánto pone cada uno; después, quién falta */
+export function paymentsMessage(m: PlataModel, missing: string[], total: number, base: string = APP_URL): string {
+  const month = monthName(m.month)
+  const link = `${base}/plata?mes=${m.month}`
+  const owe = (pid: string) => `${m.name(pid)} ${money(m.toPay(pid))}`
+  // los que no son abonados y deben (invitados, o de meses anteriores)
+  const others = m.rowIds.filter((pid) => !m.isMember(pid) && m.toPay(pid) >= 100)
+  const tail = [others.length > 0 && `Además: ${others.map(owe).join(' · ')}`, link].filter(Boolean)
+  if (total > 0 && missing.length === total) {
+    const amounts = new Set(missing.map((pid) => m.toPay(pid)))
+    if (amounts.size === 1)
+      return [`🎾 Abono de ${month} · ${m.nights} jueves`, `Son ${money([...amounts][0])} cada uno.`, ...tail].join('\n')
+    return [`🎾 Abono de ${month} · cada uno pone:`, ...missing.map(owe), ...tail].join('\n')
+  }
+  if (missing.length === 0) return [`Abono de ${month}: pagaron todos.`, ...tail].join('\n')
+  return [`Abono de ${month} · pagaron ${total - missing.length} de ${total}`, `Falta: ${missing.map(owe).join(' · ')}`, ...tail].join(
+    '\n',
+  )
 }

@@ -1,9 +1,9 @@
 import { ChevronLeft, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useData } from '../context/DataContext'
-import { Avatar, Button, EmptyAvatar, EmptyState, Field, IconButton, Notice, Skeleton } from '../ui'
-import { guiaVista } from './perfil/guia'
+import { Button, Card, EmptyState, Field, IconButton, ListRow, Notice, Skeleton } from '../ui'
+import { guiaVista, markGuiaVista } from './perfil/guia'
 import '../styles/perfil.css'
 
 // Puerta de entrada: sin contraseñas ni códigos. Tu EMAIL es el dueño de tu
@@ -11,6 +11,9 @@ import '../styles/perfil.css'
 // (Recordar quién sos en este dispositivo lo hace DataContext.registerMember.)
 
 type Claimable = { id: string; name: string; hasEmail: boolean }
+
+// anchos del esqueleto de la lista (parecen nombres)
+const SKELETON_WIDTHS = ['42%', '30%', '48%', '36%', '28%']
 
 function friendly(m: string, name: string | null): string {
   if (m === 'email_incorrecto') return name ? `Ese email no es el de ${name}.` : 'Ese email no es el de esta cuenta.'
@@ -26,6 +29,7 @@ function friendly(m: string, name: string | null): string {
 export function AccesoPage() {
   const { listClaimable, registerMember, needsPlayerLink } = useData()
   const navigate = useNavigate()
+  const location = useLocation()
   // null = cargando · 'error' = no se pudo traer la lista
   const [claimable, setClaimable] = useState<Claimable[] | null | 'error'>(null)
   const [claiming, setClaiming] = useState<Claimable | null>(null)
@@ -47,11 +51,18 @@ export function AccesoPage() {
   }, [load])
 
   const run = async (fn: () => Promise<unknown>) => {
+    const isNew = claiming === null
     setBusy(true)
     setError(null)
     try {
       await fn()
-      if (!guiaVista()) navigate('/guia')
+      if (!isNew) {
+        // ya es del grupo: se queda en la URL que abrió (el link de WhatsApp).
+        // La guía sigue a mano en Perfil.
+        markGuiaVista()
+      } else if (!guiaVista()) {
+        navigate('/guia', { replace: true, state: { next: location.pathname + location.search } })
+      }
     } catch (e) {
       setError(friendly(e instanceof Error ? e.message : 'Algo salió mal', claiming?.name ?? null))
     } finally {
@@ -90,8 +101,7 @@ export function AccesoPage() {
           {(claiming || canGoBack) && <IconButton icon={ChevronLeft} label="Atrás" size={26} onClick={back} />}
         </div>
         <div className="perfil-acceso__head perfil-acceso__head--compact">
-          {claiming ? <Avatar id={claiming.id} name={claiming.name} size={72} /> : <EmptyAvatar size={72} />}
-          <h1 className="t-title-2">{claiming ? `Hola, ${claiming.name}` : 'Creá tu cuenta'}</h1>
+          <h1 className="t-title-2">{claiming ? `Entrar como ${claiming.name}` : 'Creá tu cuenta'}</h1>
           <p className="t-subhead">
             {claiming?.hasEmail ? 'Escribí tu email para entrar.' : 'Tu email queda como dueño de tu cuenta.'}
           </p>
@@ -156,34 +166,31 @@ export function AccesoPage() {
           }
         />
       ) : list === null ? (
-        <div className="perfil-people" aria-busy="true" aria-label="Cargando">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div className="perfil-person" key={i} aria-hidden>
-              <Skeleton height={56} width={56} radius={28} />
-              <Skeleton height={14} width={56} />
-            </div>
-          ))}
-        </div>
+        <Card flush>
+          <div className="list" aria-busy="true" aria-label="Cargando">
+            {SKELETON_WIDTHS.map((w, i) => (
+              <div className="list-row" key={i} aria-hidden>
+                <Skeleton height={14} width={w} />
+              </div>
+            ))}
+          </div>
+        </Card>
       ) : (
-        <div className="perfil-people">
-          {list.map((p) => (
-            <button type="button" key={p.id} className="perfil-person" onClick={() => pick(p)}>
-              <Avatar id={p.id} name={p.name} size={56} />
-              <span className="perfil-person__name">{p.name}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            className="perfil-person perfil-person--new"
-            onClick={() => {
-              setError(null)
-              setCreating(true)
-            }}
-          >
-            <EmptyAvatar size={56} />
-            <span className="perfil-person__name">Soy nuevo</span>
-          </button>
-        </div>
+        <Card flush>
+          <div className="list">
+            {list.map((p) => (
+              <ListRow key={p.id} title={p.name} onClick={() => pick(p)} chevron />
+            ))}
+            <ListRow
+              title={<span className="perfil-acceso__new">Soy nuevo</span>}
+              onClick={() => {
+                setError(null)
+                setCreating(true)
+              }}
+              chevron
+            />
+          </div>
+        </Card>
       )}
     </main>
   )

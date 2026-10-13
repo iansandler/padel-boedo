@@ -1,17 +1,27 @@
-import { UserPlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MatchOptionCard } from '../components/MatchOptionCard'
+import { nightLineup } from '../components/night/useNight'
 import { useData } from '../context/DataContext'
+import { todayAR } from '../lib/dates'
 import { suggestFor4, suggestFor8, type CourtMode } from '../lib/matchmaker'
-import { Avatar, Button, Chip, EmptyState, Notice, PageHeader, Pill, Section, Segmented } from '../ui'
+import { nextNight } from '../lib/night'
+import { Button, Chip, EmptyState, Notice, PageHeader, Section, Segmented } from '../ui'
 import { activeByName, nameMap } from './ranking/stats'
 import '../styles/ranking.css'
 
 export function ArmarPage() {
-  const { players, computed } = useData()
+  const data = useData()
+  const { players, computed } = data
   const navigate = useNavigate()
-  const [selected, setSelected] = useState<string[]>([])
+  // arranca con los 4 de adentro del próximo jueves (si ya son 4 y siguen activos)
+  const [selected, setSelected] = useState<string[]>(() => {
+    const next = nextNight(data.events, todayAR())
+    if (!next) return []
+    const cupo = nightLineup(next, data).lineup.cupo
+    const activeIds = new Set(players.filter((p) => p.active).map((p) => p.id))
+    return cupo.length === 4 && cupo.every((id) => activeIds.has(id)) ? [...cupo] : []
+  })
   const [mode, setMode] = useState<CourtMode>('parejas')
 
   const active = useMemo(() => activeByName(players), [players])
@@ -38,7 +48,6 @@ export function ArmarPage() {
       <main className="page">
         <PageHeader back="/ranking" title="Armar parejas" />
         <EmptyState
-          icon={UserPlus}
           title="Faltan jugadores"
           body="Hacen falta al menos 4."
           action={
@@ -56,7 +65,7 @@ export function ArmarPage() {
       <PageHeader back="/ranking" title="Armar parejas" />
 
       <Section
-        title="¿Quiénes juegan?"
+        title="Jugadores"
         action={
           n > 0 && (
             <Button variant="tertiary" size="sm" onClick={() => setSelected([])}>
@@ -74,7 +83,6 @@ export function ArmarPage() {
                 selected={on}
                 disabled={!on && full}
                 onClick={() => toggle(p.id)}
-                leading={<Avatar id={p.id} name={p.name} size={32} />}
               >
                 <span>
                   {p.name}
@@ -85,7 +93,7 @@ export function ArmarPage() {
           })}
         </div>
         <p className="t-footnote">
-          Elegí 4 o 8{n > 0 ? ` · ${n} ${n === 1 ? 'elegido' : 'elegidos'}` : ''}
+          Tocá 4 jugadores (u 8 para dos canchas){n > 0 ? ` · ${n} ${n === 1 ? 'elegido' : 'elegidos'}` : ''}
         </p>
       </Section>
 
@@ -115,7 +123,7 @@ export function ArmarPage() {
             onChange={setMode}
           />
           {options8.map((opt, i) => (
-            <Section key={i} title={`Opción ${i + 1}`} action={i === 0 && <Pill tone="accent">Recomendada</Pill>}>
+            <Section key={i} title={`Opción ${i + 1}`} action={i === 0 && <span className="t-label">Recomendada</span>}>
               <div className="stack stack--sm">
                 <MatchOptionCard option={opt.courts[0]} names={names} title="Cancha 1" />
                 <MatchOptionCard option={opt.courts[1]} names={names} title="Cancha 2" />

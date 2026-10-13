@@ -1,6 +1,4 @@
-import { CalendarDays, Link2, Trophy, Users, Wallet } from 'lucide-react'
 import { AVAILABILITY } from '../lib/priority'
-import { Pill } from '../ui'
 import { Bullets, InfoCard, InfoPage } from './perfil/InfoPage'
 
 // Las reglas del grupo, públicas: la app las aplica sola. Los números de la
@@ -10,6 +8,13 @@ function signed(n: number): string {
   if (n > 0) return `+${n}`
   if (n < 0) return `−${Math.abs(n)}`
   return '0'
+}
+
+// como un extracto: a favor en verde, en contra en rojo, el 0 apagado
+function pointsClass(n: number): string {
+  if (n > 0) return 't-strong t-positive'
+  if (n < 0) return 't-strong t-negative'
+  return 'perfil-points__zero'
 }
 
 const POINTS: { label: string; value: number }[] = [
@@ -23,7 +28,7 @@ const POINTS: { label: string; value: number }[] = [
 export function ReglasPage() {
   return (
     <InfoPage title="Reglas">
-      <InfoCard icon={CalendarDays} title="Anotarse">
+      <InfoCard title="Anotarse">
         <Bullets
           items={[
             'Abre el lunes.',
@@ -34,51 +39,50 @@ export function ReglasPage() {
         />
       </InfoCard>
 
-      <InfoCard icon={Users} title="Quién juega">
-        <p className="t-subhead">La disponibilidad suma, últimas {AVAILABILITY.ventana} fechas:</p>
+      <InfoCard title="Quién juega">
+        <p className="t-subhead">Tu prioridad (cuentan las últimas {AVAILABILITY.ventana} fechas):</p>
         <div className="perfil-points">
           {POINTS.map((p) => (
             <div className="perfil-points__row" key={p.label}>
               <span>{p.label}</span>
-              <Pill tone={p.value > 0 ? 'positive' : p.value < 0 ? 'negative' : 'neutral'}>
-                <span className="num">{signed(p.value)}</span>
-              </Pill>
+              <span className={`num ${pointsClass(p.value)}`}>{signed(p.value)}</span>
             </div>
           ))}
         </div>
         <Bullets items={['Empate: entra quien quedó afuera más recientemente, después el ranking.']} />
       </InfoCard>
 
-      <InfoCard icon={Link2} title="Parejas fijas">
+      <InfoCard title="Parejas fijas">
         <Bullets
           items={['Si el mes tiene parejas fijas, entra la pareja completa.', 'Si falta uno, los sueltos completan.']}
         />
       </InfoCard>
 
-      <InfoCard icon={Wallet} title="La plata">
+      <InfoCard title="La plata">
         <Bullets
           items={[
-            'Pagás lo que jugás.',
-            'Cada noche = abono ÷ jueves del mes, dividido entre los que jugaron.',
-            'Si llueve y queda turno a favor, se descuenta del mes siguiente.',
+            'A principio de mes cada abonado pone su parte: precio del mes ÷ abonados.',
+            'Cada noche se reparte entre los que jugaron.',
+            'Si jugaste más de lo que pusiste, la diferencia se suma al mes siguiente; si jugaste menos, te queda a favor.',
+            'Si llueve y el club no cobra el turno, se descuenta el mes siguiente.',
             'Bajarte nunca cuesta plata.',
           ]}
         />
       </InfoCard>
 
-      <InfoCard icon={Trophy} title="El ranking" id="ranking">
+      <InfoCard title="El ranking" id="ranking">
         <Bullets
           items={[
             'Todos arrancan en 1000 puntos.',
-            'Cada set cuenta: un 6-0 mueve más que un 7-6.',
+            // guion no separable (U+2011): el resultado no se corta en dos renglones
+            'Cada set cuenta: un 6‑0 mueve más que un 7‑6.',
             'Ganarle a mejores suma más. Las sorpresas mueven más.',
             'Rotar parejas hace el ranking más preciso.',
-            'Con pocos partidos sos “provisorio”: jugar más también suma.',
+            'Con pocos partidos, tus puntos todavía se acomodan: jugar más los afina.',
             'El pronóstico usa los puntos.',
             'Al armar, la app sugiere el partido más parejo.',
           ]}
         />
-        <p className="t-footnote">Modelo openskill, de la familia de TrueSkill.</p>
       </InfoCard>
     </InfoPage>
   )

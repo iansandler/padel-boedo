@@ -5,26 +5,23 @@ import { LineChart } from '../components/LineChart'
 import { useData } from '../context/DataContext'
 import { decimal, fmtDay } from '../lib/format'
 import { matchWinner, type Match } from '../lib/types'
-import { Avatar, Card, EmptyState, ListRow, PageHeader, Pill, Section, Stat } from '../ui'
+import { Avatar, Card, DateTile, EmptyState, ListRow, PageHeader, Section, Stat } from '../ui'
 import {
   chemistry,
   groupScore,
   nameMap,
   newestFirst,
   pairName,
+  plural,
   positions,
   rankedPlayers,
   recordText,
-  winPct,
 } from './ranking/stats'
 import '../styles/ranking.css'
 
-const RESULT = {
-  win: { label: 'Victoria', tone: 'positive' },
-  loss: { label: 'Derrota', tone: 'negative' },
-  draw: { label: 'Empate', tone: 'neutral' },
-} as const
+const RESULT = { win: 'Ganó', loss: 'Perdió', draw: 'Empató' } as const
 
+/** una fila de "Últimos partidos": fecha · "Ganó con X" · "vs A y B" · marcador desde su lado */
 function RecentMatch({ match, playerId, names }: { match: Match; playerId: string; names: Record<string, string> }) {
   const inA = match.teamA.includes(playerId)
   const mine = inA ? match.teamA : match.teamB
@@ -32,40 +29,36 @@ function RecentMatch({ match, playerId, names }: { match: Match; playerId: strin
   const partner = mine[0] === playerId ? mine[1] : mine[0]
   const w = matchWinner(match.sets)
   const result = RESULT[w === 'draw' ? 'draw' : (w === 'A') === inA ? 'win' : 'loss']
+  const score = match.sets.map((s) => (inA ? `${s.a}-${s.b}` : `${s.b}-${s.a}`)).join(' ')
   return (
-    <Card className="rank-recent">
-      <div className="row spread">
-        <span className="row row--sm">
-          <Pill tone={result.tone}>{result.label}</Pill>
-          <span className="t-footnote">{fmtDay(match.date)}</span>
-        </span>
-        <span className="row row--sm">
-          {match.sets.map((s, i) => (
-            <Pill key={i}>
-              <span className="num">{inA ? `${s.a}-${s.b}` : `${s.b}-${s.a}`}</span>
-            </Pill>
-          ))}
-        </span>
-      </div>
-      <p className="t-subhead">
-        con <span className="t-strong">{names[partner] ?? '?'}</span> vs {pairName(theirs, names)}
-      </p>
-    </Card>
+    <ListRow
+      avatar
+      leading={<DateTile date={match.date} />}
+      title={
+        <>
+          <span className="sr-only">{`${fmtDay(match.date)}: `}</span>
+          {result} con {names[partner] ?? '?'}
+        </>
+      }
+      subtitle={`vs ${pairName(theirs, names)}`}
+      trailing={<span className="num">{score}</span>}
+    />
   )
 }
 
 export function JugadorPage() {
   const { id = '' } = useParams()
-  const { players, matches, computed, voteSummary, myPlayerId } = useData()
+  const { players, matches, computed, voteSummary } = useData()
 
   const player = players.find((p) => p.id === id)
   const st = computed.stats[id]
   const names = useMemo(() => nameMap(players), [players])
 
-  const rank = useMemo(
-    () => positions(rankedPlayers(players, computed.stats), computed.stats)[id] ?? null,
-    [players, computed, id],
-  )
+  // posición y cuántos hay en la tabla ("2º de 6")
+  const { rank, total } = useMemo(() => {
+    const ranked = rankedPlayers(players, computed.stats)
+    return { rank: positions(ranked, computed.stats)[id] ?? null, total: ranked.length }
+  }, [players, computed, id])
 
   const recent = useMemo(
     () =>
@@ -91,22 +84,25 @@ export function JugadorPage() {
   const chem = chemistry(st)
   const games = st.gamesWon + st.gamesLost
 
-  const numbers: { value: ReactNode; label: string; tone?: 'positive' | 'negative' }[] = played
+  const numbers: { value: ReactNode; label: string }[] = played
     ? [
         { value: st.matches, label: 'Partidos' },
         { value: `${st.wins}-${st.losses}`, label: 'Ganados-Perdidos' },
         ...(st.draws > 0 ? [{ value: st.draws, label: st.draws === 1 ? 'Empate' : 'Empates' }] : []),
         { value: `${st.setsWon}-${st.setsLost}`, label: 'Sets' },
         { value: games > 0 ? `${Math.round((st.gamesWon / games) * 100)}%` : '–', label: 'Games ganados' },
+        // racha neutra: el color queda para los puntos
         st.streak > 0
-          ? { value: st.streak, label: 'Ganados seguidos', tone: 'positive' as const }
+          ? { value: st.streak, label: 'Ganados seguidos' }
           : st.streak < 0
-            ? { value: -st.streak, label: 'Perdidos seguidos', tone: 'negative' as const }
+            ? { value: -st.streak, label: 'Perdidos seguidos' }
             : { value: '–', label: 'Racha' },
       ]
     : []
   // la nota sale de los votos de las noches: puede haber aunque no haya partidos cargados
   if (nota !== null) numbers.push({ value: decimal(nota), label: 'Nota del grupo' })
+
+  const trend = st.trend > 0 ? `+${st.trend}` : st.trend < 0 ? `−${-st.trend}` : ''
 
   const chemRows = [
     { pick: chem.partner, label: 'Mejor compañero' },
@@ -118,23 +114,22 @@ export function JugadorPage() {
     <main className="page">
       <PageHeader
         back="/ranking"
-        title={
-          <span className="rank-name">
-            <span className="truncate">{player.name}</span>
-            {played && st.calibrating && <Pill tone="warning">provisorio</Pill>}
-            {!player.active && <Pill>inactivo</Pill>}
-          </span>
-        }
+        title={player.name}
+        subtitle={[played && st.calibrating && 'Pocos partidos todavía', !player.active && 'Inactivo']
+          .filter(Boolean)
+          .join(' · ')}
       />
 
+      {/* una cifra que manda: los puntos (el nombre ya está arriba) */}
       <Card hero>
-        <div className="row">
-          <Avatar id={player.id} name={player.name} size={56} me={player.id === myPlayerId} />
-          <div className="stat-row grow">
-            <Stat value={st.points} label="Puntos" />
-            <Stat value={rank ? `#${rank}` : '–'} label="Posición" />
-            <Stat value={played ? `${winPct(st)}%` : '–'} label="Ganados" />
-          </div>
+        <div className="stack stack--sm">
+          <span className="t-label">Puntos</span>
+          <span className="t-display num">{st.points}</span>
+          <p className="t-footnote">
+            {/* inactivo con partidos: fuera de la tabla, sin puesto */}
+            {rank ? `${rank}º de ${total}` : played ? plural(st.matches, 'partido', 'partidos') : 'Sin partidos'}
+            {trend && ` · ${trend} en el último partido`}
+          </p>
         </div>
       </Card>
 
@@ -149,7 +144,7 @@ export function JugadorPage() {
           <Card>
             <div className="stat-row rank-stats">
               {numbers.map((n) => (
-                <Stat key={n.label} value={n.value} label={n.label} tone={n.tone} />
+                <Stat key={n.label} value={n.value} label={n.label} />
               ))}
             </div>
           </Card>
@@ -180,11 +175,13 @@ export function JugadorPage() {
 
       {recent.length > 0 && (
         <Section title="Últimos partidos">
-          <div className="stack stack--sm">
-            {recent.map((m) => (
-              <RecentMatch key={m.id} match={m} playerId={player.id} names={names} />
-            ))}
-          </div>
+          <Card flush>
+            <div className="list">
+              {recent.map((m) => (
+                <RecentMatch key={m.id} match={m} playerId={player.id} names={names} />
+              ))}
+            </div>
+          </Card>
         </Section>
       )}
     </main>

@@ -9,20 +9,9 @@
   flex: none;
   text-align: center;
   font-size: var(--fs-callout);
-  font-weight: 750;
-  color: var(--text-3);
-}
-
-.rank-pos--1 {
-  color: var(--gold);
-}
-
-.rank-pos--2 {
-  color: var(--silver);
-}
-
-.rank-pos--3 {
-  color: var(--bronze);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
 }
 
 /* separadores alineados al texto: posición + avatar */
@@ -46,32 +35,9 @@
   border-top: 1px solid var(--separator);
 }
 
-.rank-rest > .list-row {
-  opacity: 0.6;
-}
-
-.rank-more-icon {
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-2);
+/* sin partidos: el nombre en gris (sin opacidad: el avatar "vos" queda entero) */
+.rank-rest .list-row__title {
   color: var(--text-2);
-}
-
-/* nombre + pill (provisorio) en una línea, el nombre se corta */
-.rank-name {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-width: 0;
-}
-
-.rank-name > .pill {
-  flex: none;
 }
 
 .rank-pts {
@@ -80,57 +46,29 @@
   align-items: flex-end;
 }
 
+/* "+12" / "−8": texto con color, sin píldora */
+.rank-delta {
+  font-weight: var(--w-medium);
+}
+
 .rank-trend {
   font-size: var(--fs-caption);
-  font-weight: 650;
-}
-
-.rank-streak {
-  color: var(--warning);
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.rank-streak--cold {
-  color: var(--info);
-}
-
-.rank-streak svg {
-  vertical-align: -1px;
-  margin-right: 2px;
-}
-
-/* tarjeta "Tu posición" (toda la tarjeta lleva a mi perfil) */
-a.card.rank-me {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-3);
-  color: inherit;
-  transition: transform var(--dur-1) var(--ease);
-}
-
-a.card.rank-me:active {
-  transform: scale(0.99);
-}
-
-.rank-me__pts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
 }
 
 /* ---------- partidos ---------- */
-.rank-match {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
+/* una tarjeta por mes; una fila por partido: fecha + marcador (+ comentario).
+   Los separadores son los de .list-row--avatar (el DateTile mide 40px) */
+.list-row.rank-match {
+  align-items: flex-start;
+  padding: var(--s-3) var(--s-4);
 }
 
-.rank-match__foot {
+.rank-match__body {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin: 0 calc(-1 * var(--s-3)) calc(-1 * var(--s-3)) 0;
+  flex-direction: column;
+  gap: var(--s-1);
 }
 
 /* ---------- jugador ---------- */
@@ -139,16 +77,14 @@ a.card.rank-me:active {
   row-gap: var(--s-5);
 }
 
-.rank-recent {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-}
-
 /* ---------- gráfico de evolución ---------- */
 .rank-chart {
   position: relative;
   min-height: 160px;
+}
+
+.rank-chart--empty {
+  min-height: 0;
 }
 
 .rank-chart svg {
@@ -158,26 +94,27 @@ a.card.rank-me:active {
 }
 
 .rank-chart__area {
-  fill: var(--accent-soft);
+  fill: var(--text-1);
+  fill-opacity: 0.06;
   stroke: none;
 }
 
 .rank-chart__line {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--text-1);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .rank-chart__base {
-  stroke: var(--border);
+  stroke: var(--border-strong);
   stroke-width: 1;
   stroke-dasharray: 3 4;
 }
 
 .rank-chart__dot {
-  fill: var(--accent);
+  fill: var(--text-1);
   stroke: var(--surface-1);
   stroke-width: 2;
 }
@@ -195,31 +132,25 @@ a.card.rank-me:active {
 
 .rank-chart__label--strong {
   fill: var(--text-1);
-  font-weight: 650;
+  font-weight: var(--w-semibold);
 }
 
 /* ---------- armar parejas ---------- */
 .rank-chip__pts {
   color: var(--text-3);
-  font-weight: 500;
+  font-weight: var(--w-regular);
   font-variant-numeric: tabular-nums;
 }
 
 .chip[aria-pressed='true'] .rank-chip__pts {
-  color: inherit;
-  opacity: 0.75;
+  color: var(--text-3);
+  opacity: 1;
 }
 
 .card.rank-option {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
-  border: 1px solid transparent;
-}
-
-.card.rank-option--best {
-  border-color: var(--accent);
-  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-1);
 }
 
 .rank-option__head {
@@ -227,13 +158,6 @@ a.card.rank-me:active {
   align-items: center;
   justify-content: space-between;
   gap: var(--s-2);
-  min-height: 22px;
-}
-
-.rank-option__title {
-  font-size: var(--fs-footnote);
-  font-weight: 650;
-  color: var(--text-2);
 }
 
 .rank-option__teams {
@@ -246,28 +170,45 @@ a.card.rank-me:active {
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  font-weight: 600;
+  font-weight: var(--w-medium);
 }
 
 .rank-option__pct {
-  font-weight: 700;
+  font-weight: var(--w-semibold);
   font-variant-numeric: tabular-nums;
 }
 
 /* ---------- cargar partido ---------- */
+/* fila "Fecha": el input nativo tapa la fila, invisible (iOS abre su rueda al tocar) */
+.rank-date {
+  position: relative;
+}
+
+.rank-date__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rank-date:has(.rank-date__input:focus-visible) {
+  outline: 1.5px solid var(--text-1);
+  outline-offset: -1.5px;
+}
+
 .rank-pair {
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
 }
 
+/* rótulo "PAREJA 1" (.t-label) con el punto de color de la pareja */
 .rank-pair__label {
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  font-size: var(--fs-footnote);
-  font-weight: 600;
-  color: var(--text-2);
 }
 
 .rank-pair__slots {
@@ -287,7 +228,7 @@ a.card.rank-me:active {
   border: 1px solid var(--border);
   background: var(--surface-1);
   color: var(--text-1);
-  font-weight: 600;
+  font-weight: var(--w-medium);
   text-align: left;
   cursor: pointer;
   transition: background var(--dur-2) var(--ease);
@@ -298,26 +239,24 @@ a.card.rank-me:active {
 }
 
 .rank-slot--empty {
-  border-style: dashed;
-  border-color: var(--border-strong);
-  background: transparent;
+  border-style: solid;
+  border-color: var(--border);
+  background: var(--surface-1);
   color: var(--text-3);
+  padding-left: var(--s-3);
 }
 
+/* línea · vs · línea, centrado */
 .rank-vs {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--s-3);
 }
 
 .rank-vs__line {
   flex: 1;
   border-top: 1px solid var(--separator);
-}
-
-.rank-vs .icon-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .rank-picker {
@@ -339,7 +278,7 @@ a.card.rank-me:active {
   background: transparent;
   color: var(--text-1);
   font-size: var(--fs-footnote);
-  font-weight: 600;
+  font-weight: var(--w-medium);
   cursor: pointer;
   transition: background var(--dur-2) var(--ease);
 }
@@ -355,28 +294,22 @@ a.card.rank-me:active {
   white-space: nowrap;
 }
 
-.btn.rank-danger {
-  color: var(--negative);
-}
-
-/* pantalla de "guardado" */
+/* pantalla de "guardado": rótulo, quién ganó y el marcador */
 .rank-done {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: var(--s-2);
-  padding-top: calc(var(--s-10) + env(safe-area-inset-top));
+  gap: var(--s-1);
+  padding-top: calc(var(--s-6) + env(safe-area-inset-top));
 }
 
-.rank-done__icon {
-  width: 64px;
-  height: 64px;
-  margin-bottom: var(--s-2);
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-soft);
-  color: var(--accent-text);
+.rank-done__title {
+  font-size: var(--fs-title-1);
+  line-height: 1.15;
+  font-weight: var(--w-bold);
+  letter-spacing: -0.028em;
+}
+
+.rank-done__delta {
+  min-width: 4ch;
+  text-align: right;
 }

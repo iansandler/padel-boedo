@@ -1,8 +1,6 @@
-import { TrendingUp } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { fmtShort } from '../lib/format'
 import type { RatingPoint } from '../lib/types'
-import { EmptyState } from '../ui'
 import '../styles/ranking.css'
 
 // Evolución de los puntos de un jugador. SVG al ancho real del contenedor
@@ -63,8 +61,8 @@ export function LineChart({ history }: { history: RatingPoint[] }) {
 
   if (history.length === 0) {
     return (
-      <div ref={wrapRef} className="rank-chart">
-        <EmptyState icon={TrendingUp} title="Jugá un partido para ver la evolución" />
+      <div ref={wrapRef} className="rank-chart rank-chart--empty">
+        <p className="t-footnote">Sin partidos todavía</p>
       </div>
     )
   }

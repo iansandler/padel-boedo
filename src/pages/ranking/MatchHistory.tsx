@@ -1,32 +1,39 @@
-import { MoreHorizontal, Pencil, Plus, Shuffle, Trash2, Trophy } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useData } from '../../context/DataContext'
 import { fmtDay, fmtMonth } from '../../lib/format'
 import type { Match } from '../../lib/types'
-import { Button, Card, EmptyState, IconButton, Option, ScoreBoard, Section, Sheet } from '../../ui'
+import { Button, Card, DateTile, EmptyState, Option, Options, ScoreBoard, Section, Sheet } from '../../ui'
 import { TeamLabel } from './bits'
 import { byMonth, nameMap, newestFirst, pairName, plural } from './stats'
 import { useDeleteMatch } from './useDeleteMatch'
 
 // Vista "Partidos" del ranking: todos los partidos, del más nuevo al más viejo.
+// Una tarjeta por mes, una fila por partido (tocarla abre Editar / Borrar).
+// "Cargar partido" vive en el encabezado (+).
 
-function MatchCard({ match, names, onMenu }: { match: Match; names: Record<string, string>; onMenu: () => void }) {
+function MatchItem({ match, names, onMenu }: { match: Match; names: Record<string, string>; onMenu: () => void }) {
+  const a = pairName(match.teamA, names)
+  const b = pairName(match.teamB, names)
+  // el marcador dicho entero: el DateTile y las celdas son solo visuales
+  const score = match.sets.map((s) => `${s.a}-${s.b}`).join(' ')
   return (
-    <Card className="rank-match">
-      <ScoreBoard
-        sets={match.sets}
-        teamA={<TeamLabel side="a">{pairName(match.teamA, names)}</TeamLabel>}
-        teamB={<TeamLabel side="b">{pairName(match.teamB, names)}</TeamLabel>}
-      />
-      <div className="rank-match__foot">
-        <span className="t-footnote grow truncate">
-          {fmtDay(match.date)}
-          {match.notes ? ` · ${match.notes}` : ''}
-        </span>
-        <IconButton icon={MoreHorizontal} label="Opciones del partido" onClick={onMenu} />
-      </div>
-    </Card>
+    <button
+      type="button"
+      className="list-row list-row--tap list-row--avatar rank-match"
+      aria-label={`Partido del ${fmtDay(match.date)}: ${a} vs ${b}, ${score}${match.notes ? `. ${match.notes}` : ''}`}
+      onClick={onMenu}
+    >
+      <DateTile date={match.date} />
+      <span className="rank-match__body">
+        <ScoreBoard
+          sets={match.sets}
+          teamA={<TeamLabel side="a">{a}</TeamLabel>}
+          teamB={<TeamLabel side="b">{b}</TeamLabel>}
+        />
+        {match.notes && <span className="t-footnote truncate">{match.notes}</span>}
+      </span>
+    </button>
   )
 }
 
@@ -51,17 +58,15 @@ export function MatchHistory() {
 
   return (
     <>
-      <div className="row">
-        <Button variant="primary" icon={Plus} className="grow" onClick={() => navigate('/partido/nuevo')}>
-          Cargar partido
-        </Button>
-        <Button variant="tertiary" icon={Shuffle} onClick={() => navigate('/armar')}>
-          Armar parejas
-        </Button>
-      </div>
-
       {groups.length === 0 ? (
-        <EmptyState icon={Trophy} title="Todavía no hay partidos" />
+        <EmptyState
+          title="Todavía no hay partidos"
+          action={
+            <Button variant="primary" onClick={() => navigate('/partido/nuevo')}>
+              Cargar partido
+            </Button>
+          }
+        />
       ) : (
         groups.map((g) => (
           <Section
@@ -69,11 +74,13 @@ export function MatchHistory() {
             title={fmtMonth(g.month)}
             action={<span className="t-footnote">{plural(g.matches.length, 'partido', 'partidos')}</span>}
           >
-            <div className="stack stack--sm">
-              {g.matches.map((m) => (
-                <MatchCard key={m.id} match={m} names={names} onMenu={() => setMenu(m)} />
-              ))}
-            </div>
+            <Card flush>
+              <div className="list">
+                {g.matches.map((m) => (
+                  <MatchItem key={m.id} match={m} names={names} onMenu={() => setMenu(m)} />
+                ))}
+              </div>
+            </Card>
           </Section>
         ))
       )}
@@ -90,7 +97,7 @@ export function MatchHistory() {
                 {pairName(menu.teamA, names)} vs {pairName(menu.teamB, names)}. Los puntos se recalculan.
               </p>
               <div className="stack stack--sm">
-                <Button variant="danger" icon={Trash2} block loading={busy} onClick={onDelete}>
+                <Button variant="danger" block loading={busy} onClick={onDelete}>
                   Borrar
                 </Button>
                 <Button variant="tertiary" block onClick={() => setConfirming(false)}>
@@ -99,10 +106,10 @@ export function MatchHistory() {
               </div>
             </>
           ) : (
-            <div className="stack stack--sm">
-              <Option icon={Pencil} title="Editar" onClick={() => navigate(`/partido/${menu.id}`)} />
-              <Option icon={Trash2} title="Borrar" danger onClick={() => setConfirming(true)} />
-            </div>
+            <Options>
+              <Option title="Editar" onClick={() => navigate(`/partido/${menu.id}`)} />
+              <Option title="Borrar" danger onClick={() => setConfirming(true)} />
+            </Options>
           )}
         </Sheet>
       )}

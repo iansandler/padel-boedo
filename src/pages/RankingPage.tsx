@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react'
+import { Info, Plus } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { IconButton, PageHeader, Segmented } from '../ui'
 import { MatchHistory } from './ranking/MatchHistory'
@@ -16,7 +16,15 @@ export function RankingPage() {
     <main className="page">
       <PageHeader
         title="Ranking"
-        actions={<IconButton icon={Info} label="Cómo se calculan los puntos" onClick={() => navigate('/reglas#ranking')} />}
+        actions={
+          <>
+            {/* cargar un partido suelto: solo en la lista de partidos */}
+            {vista === 'partidos' && (
+              <IconButton icon={Plus} label="Cargar partido" onClick={() => navigate('/partido/nuevo')} />
+            )}
+            <IconButton icon={Info} label="Cómo se calculan los puntos" onClick={() => navigate('/reglas#ranking')} />
+          </>
+        }
       />
       <Segmented<Vista>
         label="Vista"

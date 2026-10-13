@@ -1,10 +1,10 @@
-import { CalendarPlus } from 'lucide-react'
 import { useState } from 'react'
 import { useData } from '../../context/DataContext'
 import { todayAR } from '../../lib/dates'
 import { money, monthName } from '../../lib/format'
+import { recoveryMessage, shareText } from '../../lib/share'
 import type { PadelEvent } from '../../lib/types'
-import { Button, Field, Option, Sheet } from '../../ui'
+import { Button, Field, Option, Options, Sheet, useToast } from '../../ui'
 import { creditTitle, type PlataModel } from './model'
 import { useSheetAction } from './useSheetAction'
 
@@ -13,6 +13,7 @@ import { useSheetAction } from './useSheetAction'
 
 export function CreditSheet({ model, event, onClose }: { model: PlataModel; event: PadelEvent; onClose: () => void }) {
   const data = useData()
+  const { show } = useToast()
   const { go, busy, error } = useSheetAction()
   const today = todayAR()
   const [using, setUsing] = useState(false)
@@ -23,7 +24,15 @@ export function CreditSheet({ model, event, onClose }: { model: PlataModel; even
 
   const save = async () => {
     if (!valid) return
-    if (await go(() => data.createRecovery(event, date), 'Partido extra creado')) onClose()
+    if (!(await go(() => data.createRecovery(event, date), 'Partido extra creado'))) return
+    onClose()
+    // nadie se entera si no se avisa: el toast ofrece mandarlo al grupo
+    show('Partido extra creado', {
+      action: {
+        label: 'Avisar',
+        onClick: () => void shareText(recoveryMessage({ date, sourceDay: event.playDate ?? event.date })),
+      },
+    })
   }
 
   return (
@@ -54,13 +63,14 @@ export function CreditSheet({ model, event, onClose }: { model: PlataModel; even
         <p className="t-subhead">Si no se usa, se descuenta en {monthName(model.next)}.</p>
       </div>
 
-      <Option
-        icon={CalendarPlus}
-        title="Usar en un partido extra"
-        subtitle="Lo pagan los que juegan"
-        selected={using}
-        onClick={() => setUsing((u) => !u)}
-      />
+      <Options>
+        <Option
+          title="Usar en un partido extra"
+          subtitle="Lo pagan los que juegan"
+          selected={using}
+          onClick={() => setUsing((u) => !u)}
+        />
+      </Options>
 
       {using && (
         <div className="stack stack--sm">

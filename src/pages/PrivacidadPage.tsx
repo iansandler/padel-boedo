@@ -1,4 +1,3 @@
-import { Database, EyeOff, ShieldCheck, UsersRound } from 'lucide-react'
 import { Bullets, InfoCard, InfoPage } from './perfil/InfoPage'
 
 // Política de privacidad — requisito de Google Play y App Store.
@@ -8,7 +7,7 @@ const CONTACT = 'ian@familycapital.com.ar'
 export function PrivacidadPage() {
   return (
     <InfoPage title="Privacidad">
-      <InfoCard icon={Database} title="Qué guardamos">
+      <InfoCard title="Qué guardamos">
         <Bullets
           items={[
             'Tu nombre y tu email.',
@@ -18,7 +17,7 @@ export function PrivacidadPage() {
         />
       </InfoCard>
 
-      <InfoCard icon={UsersRound} title="Dónde y para qué">
+      <InfoCard title="Dónde y para qué">
         <Bullets
           items={[
             'En Supabase, con acceso solo para los miembros del grupo.',
@@ -27,7 +26,7 @@ export function PrivacidadPage() {
         />
       </InfoCard>
 
-      <InfoCard icon={EyeOff} title="Qué no hacemos">
+      <InfoCard title="Qué no hacemos">
         <Bullets
           items={[
             'Sin publicidad ni rastreo.',
@@ -37,7 +36,7 @@ export function PrivacidadPage() {
         />
       </InfoCard>
 
-      <InfoCard icon={ShieldCheck} title="Tus datos">
+      <InfoCard title="Tus datos">
         <Bullets
           items={[
             '“Salir de este dispositivo” borra tu sesión y tu email de ahí.',

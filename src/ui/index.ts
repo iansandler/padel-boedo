@@ -1,14 +1,16 @@
-export { Avatar, AvatarStack, EmptyAvatar, hueOf, initials } from './Avatar'
+export { Avatar, AvatarStack, EmptyAvatar, initials } from './Avatar'
 export { Button, IconButton } from './Button'
 export {
   Card,
   Chip,
+  DateTile,
   EmptyState,
   Field,
   ListRow,
   MoneyInput,
   Notice,
   Option,
+  Options,
   PageHeader,
   Pill,
   ProbabilityBar,
@@ -16,6 +18,7 @@ export {
   Segmented,
   Skeleton,
   Stat,
+  Status,
   Switch,
   type Tone,
 } from './primitives'

@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronLeft, ChevronRight, Info, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Info, type LucideIcon } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { IconButton } from './Button'
@@ -34,6 +34,8 @@ export function PageHeader({
         {subtitle && <div className="page-header__subtitle">{subtitle}</div>}
       </div>
       {actions && <div className="row row--sm">{actions}</div>}
+      {/* tercera celda vacía: el título queda centrado entre "atrás" y nada */}
+      {back && !actions && <span aria-hidden />}
     </header>
   )
 }
@@ -96,13 +98,16 @@ export function ListRow({ leading, title, subtitle, trailing, onClick, to, chevr
     <>
       {leading}
       <span className="list-row__main">
-        <span className="list-row__title">{title}</span>
+        <span className="list-row__title">
+          {title}
+          {me && <span className="sr-only"> (vos)</span>}
+        </span>
         {subtitle && <span className="list-row__subtitle">{subtitle}</span>}
       </span>
       {(trailing || chevron) && (
         <span className="list-row__trailing">
           {trailing}
-          {chevron && <ChevronRight size={18} className="list-row__chevron" aria-hidden />}
+          {chevron && <ChevronRight size={18} strokeWidth={1.75} className="list-row__chevron" aria-hidden />}
         </span>
       )}
     </>
@@ -139,9 +144,24 @@ export function Pill({
 }) {
   return (
     <span className={`pill${tone !== 'neutral' ? ` pill--${tone}` : ''}${large ? ' pill--lg' : ''}`}>
-      {Icon && <Icon size={large ? 15 : 13} strokeWidth={2.4} aria-hidden />}
+      {Icon && <Icon size={large ? 14 : 12} strokeWidth={2.2} aria-hidden />}
       {children}
     </span>
+  )
+}
+
+/** estado de algo: punto de color + texto ("Falta resultado", "Completo") */
+export function Status({
+  tone = 'neutral',
+  large,
+  children,
+}: {
+  tone?: Tone
+  large?: boolean
+  children: ReactNode
+}) {
+  return (
+    <span className={`status${tone !== 'neutral' ? ` status--${tone}` : ''}${large ? ' status--lg' : ''}`}>{children}</span>
   )
 }
 
@@ -205,6 +225,11 @@ export function Segmented<T extends string>({
 
 // ---------- acciones en un sheet ----------
 
+/** agrupa Option como lista de iOS: un solo bloque, separadores finos */
+export function Options({ children }: { children: ReactNode }) {
+  return <div className="options">{children}</div>
+}
+
 export function Option({
   icon: Icon,
   title,
@@ -232,13 +257,14 @@ export function Option({
     >
       {Icon && (
         <span className="option__icon">
-          <Icon size={18} strokeWidth={2.2} aria-hidden />
+          <Icon size={20} strokeWidth={1.75} aria-hidden />
         </span>
       )}
       <span className="option__main">
         <span className="option__title">{title}</span>
         {subtitle && <span className="option__subtitle">{subtitle}</span>}
       </span>
+      {selected === true && <Check size={18} strokeWidth={2} className="option__check" aria-hidden />}
     </button>
   )
 }
@@ -336,6 +362,18 @@ export function ProbabilityBar({ pA }: { pA: number }) {
   )
 }
 
+/** fecha como "hoja de calendario": 22 / OCT (en vez de un ícono en las listas) */
+export function DateTile({ date, muted }: { date: string; muted?: boolean }) {
+  const [, m, d] = date.split('-').map(Number)
+  const MON = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
+  return (
+    <span className={`date-tile${muted ? ' date-tile--muted' : ''}`} aria-hidden>
+      <span className="date-tile__day">{d}</span>
+      <span className="date-tile__mon">{MON[m - 1]}</span>
+    </span>
+  )
+}
+
 // ---------- estados ----------
 
 export function EmptyState({
@@ -344,16 +382,19 @@ export function EmptyState({
   body,
   action,
 }: {
-  icon: LucideIcon
+  /** solo para estados de error/conexión; un vacío común va sin ícono */
+  icon?: LucideIcon
   title: ReactNode
   body?: ReactNode
   action?: ReactNode
 }) {
   return (
     <div className="empty">
-      <span className="empty__icon">
-        <Icon size={28} strokeWidth={1.8} aria-hidden />
-      </span>
+      {Icon && (
+        <span className="empty__icon">
+          <Icon size={32} strokeWidth={1.4} aria-hidden />
+        </span>
+      )}
       <div className="empty__title">{title}</div>
       {body && <div className="t-subhead">{body}</div>}
       {action}
@@ -369,7 +410,7 @@ export function Notice({ children, info }: { children: ReactNode; info?: boolean
   const Icon = info ? Info : AlertTriangle
   return (
     <div className={`notice${info ? ' notice--info' : ''}`} role="note">
-      <Icon size={18} strokeWidth={2.2} aria-hidden />
+      <Icon size={18} strokeWidth={1.9} aria-hidden />
       <div className="grow">{children}</div>
     </div>
   )

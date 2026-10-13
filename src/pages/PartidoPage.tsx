@@ -1,9 +1,10 @@
-import { Handshake, SearchX, Shuffle, Trash2, Trophy, UserPlus } from 'lucide-react'
+import { ChevronRight, SearchX } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useData } from '../context/DataContext'
 import { todayAR } from '../lib/dates'
 import { fmtDay } from '../lib/format'
+import { isThursdayEvent } from '../lib/night'
 import { computeAll } from '../lib/ratings'
 import { completeSets, emptySets, scoreProblem, scoreWarning, winnerOf, type SetDraft } from '../lib/score'
 import { effectiveDate, matchWinner, newId, type Match, type PadelEvent, type Signup } from '../lib/types'
@@ -12,17 +13,14 @@ import {
   Avatar,
   Button,
   Card,
-  EmptyAvatar,
   EmptyState,
-  Field,
-  IconButton,
   ListRow,
   PageHeader,
   ScoreInput,
   Section,
   Sheet,
 } from '../ui'
-import { DeltaPill, TeamLabel } from './ranking/bits'
+import { DeltaText, TeamLabel } from './ranking/bits'
 import { activeByName, nameMap, pairName } from './ranking/stats'
 import { useDeleteMatch } from './ranking/useDeleteMatch'
 import '../styles/ranking.css'
@@ -86,8 +84,9 @@ function PlayerSlot({
       onClick={onClick}
       aria-label={playerId ? `${label}: ${name}. Cambiar` : `${label}: elegir jugador`}
     >
-      {playerId ? <Avatar id={playerId} name={name} size={36} me={me} /> : <EmptyAvatar size={36} />}
-      <span className="truncate">{playerId ? name : 'Elegir'}</span>
+      {/* vacío: solo el texto, sin círculo punteado */}
+      {playerId && <Avatar id={playerId} name={name} size={36} me={me} />}
+      <span className="truncate">{playerId ? name : 'Elegir jugador'}</span>
     </button>
   )
 }
@@ -154,18 +153,15 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
     const losers = w === 'A' ? match.teamB : w === 'B' ? match.teamA : null
     const order = winners && losers ? [...winners, ...losers] : [...match.teamA, ...match.teamB]
     const score = match.sets.map((s) => (w === 'B' ? `${s.b}-${s.a}` : `${s.a}-${s.b}`)).join(' ')
-    const Icon = winners ? Trophy : Handshake
     return (
       <main className="page">
-        <div className="rank-done">
-          <span className="rank-done__icon">
-            <Icon size={30} strokeWidth={2} aria-hidden />
-          </span>
-          <h1 className="t-title-2">{winners ? `¡Ganaron ${pairName(winners, names)}!` : 'Empate'}</h1>
+        <header className="rank-done">
+          <span className="t-label">Partido guardado</span>
+          <h1 className="rank-done__title">{winners ? `Ganaron ${pairName(winners, names)}` : 'Empate'}</h1>
           <p className="t-subhead num">
             {score} · {fmtDay(match.date)}
           </p>
-        </div>
+        </header>
         <Section title="Puntos">
           <Card flush>
             <div className="list">
@@ -181,7 +177,7 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
                     trailing={
                       d && (
                         <>
-                          <DeltaPill value={d.delta} />
+                          <DeltaText value={d.delta} className="rank-done__delta" />
                           <span className="num t-strong">{d.points}</span>
                         </>
                       )
@@ -227,7 +223,6 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
       <main className="page">
         <PageHeader back={LIST} title="Nuevo partido" />
         <EmptyState
-          icon={UserPlus}
           title="Faltan jugadores"
           body="Hacen falta al menos 4."
           action={
@@ -288,6 +283,13 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
     setPicking(null)
   }
 
+  // partido nuevo cargado a mano: si ese día hubo UNA sola fecha del jueves,
+  // queda vinculado a esa noche (así el resultado aparece en Jueves)
+  const nightOf = (day: string): string | undefined => {
+    const same = events.filter((e) => isThursdayEvent(e) && effectiveDate(e) === day)
+    return same.length === 1 ? same[0].id : undefined
+  }
+
   const save = async () => {
     if (problem) return
     const [a1, a2, b1, b2] = slots as [string, string, string, string]
@@ -300,7 +302,7 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
       sets: completeSets(sets),
       notes: notes.trim() || undefined,
       createdAt: editing?.createdAt ?? new Date().toISOString(),
-      eventId: editing ? editing.eventId : initial.eventId,
+      eventId: editing ? editing.eventId : (initial.eventId ?? nightOf(date)),
     }
     // movimiento de puntos: la historia completa sin y con este partido
     const others = matches.filter((m) => m.id !== match.id)
@@ -329,7 +331,7 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
     const label = side === 'a' ? 'Pareja 1' : 'Pareja 2'
     return (
       <div className="rank-pair">
-        <span className="rank-pair__label">
+        <span className="rank-pair__label t-label">
           <span className={`team-dot team-dot--${side}`} aria-hidden />
           {label}
         </span>
@@ -356,46 +358,95 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
     <main className="page">
       <PageHeader back={LIST} title={editing ? 'Editar partido' : 'Nuevo partido'} />
 
-      <Field label="Fecha">
-        <input className="input" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
-      </Field>
+      {/* todos los bloques con rótulo de sección; la fecha es una fila (el selector nativo va encima, invisible) */}
+      <Section title="Fecha">
+        <Card flush>
+          <label className="list-row list-row--tap rank-date">
+            <span className="list-row__main">
+              <span className="list-row__title">
+                {!date ? 'Elegir fecha' : date === today ? `Hoy · ${fmtDay(date)}` : fmtDay(date)}
+              </span>
+            </span>
+            <ChevronRight size={18} strokeWidth={1.75} className="list-row__chevron" aria-hidden />
+            <input
+              className="rank-date__input"
+              type="date"
+              aria-label="Fecha del partido"
+              value={date}
+              max={today}
+              onChange={(e) => setDate(e.target.value)}
+              onClick={(e) => {
+                try {
+                  e.currentTarget.showPicker?.()
+                } catch {
+                  /* picker nativo */
+                }
+              }}
+            />
+          </label>
+        </Card>
+      </Section>
 
-      <Section title="Jugadores">
-        <div className="stack">
-          {pair('a')}
-          <div className="rank-vs">
-            <span className="rank-vs__line" />
-            <span className="t-footnote">vs</span>
-            <span className="rank-vs__line" />
-            <IconButton icon={Shuffle} label="Intercambiar" tonal size={18} onClick={rotate} disabled={chosen.length < 2} />
+      <Section
+        title="Jugadores"
+        action={
+          chosen.length === 4 && (
+            <Button variant="tertiary" size="sm" onClick={rotate}>
+              Cambiar parejas
+            </Button>
+          )
+        }
+      >
+        <Card>
+          <div className="stack">
+            {pair('a')}
+            <div className="rank-vs">
+              <span className="rank-vs__line" />
+              <span className="t-footnote">vs</span>
+              <span className="rank-vs__line" />
+            </div>
+            {pair('b')}
           </div>
-          {pair('b')}
-        </div>
+        </Card>
       </Section>
 
       <Section title="Resultado">
-        <ScoreInput
-          sets={sets}
-          onChange={setSets}
-          teamA={<TeamLabel side="a">{nameA ?? 'Pareja 1'}</TeamLabel>}
-          teamB={<TeamLabel side="b">{nameB ?? 'Pareja 2'}</TeamLabel>}
-        />
-        {winnerLine && <p className="t-subhead t-strong t-center">{winnerLine}</p>}
+        <Card>
+          <div className="stack">
+            <ScoreInput
+              sets={sets}
+              onChange={setSets}
+              teamA={<TeamLabel side="a">{nameA ?? 'Pareja 1'}</TeamLabel>}
+              teamB={<TeamLabel side="b">{nameB ?? 'Pareja 2'}</TeamLabel>}
+            />
+            {winnerLine && <p className="t-subhead t-strong t-center">{winnerLine}</p>}
+          </div>
+        </Card>
       </Section>
 
-      <Field label="Comentario (opcional)">
-        <input className="input" value={notes} maxLength={140} onChange={(e) => setNotes(e.target.value)} />
-      </Field>
+      <Section title="Comentario">
+        <Card>
+          <input
+            className="input"
+            aria-label="Comentario"
+            placeholder="Opcional"
+            value={notes}
+            maxLength={140}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </Card>
+      </Section>
 
+      {/* pie como el del panel Resultado: el aviso arriba del botón */}
       <div className="stack stack--sm">
-        <Button variant="primary" size="lg" block disabled={problem !== null} loading={busy} onClick={save}>
-          Guardar
-        </Button>
         {(problem || warning) && (
           <p className={`t-footnote t-center${problem ? '' : ' t-warning'}`}>{problem ?? warning}</p>
         )}
+        <Button variant="primary" size="lg" block disabled={problem !== null} loading={busy} onClick={save}>
+          Guardar
+        </Button>
         {editing && (
-          <Button variant="tertiary" icon={Trash2} className="rank-danger" block onClick={() => setConfirmDelete(true)}>
+          <Button variant="danger" block onClick={() => setConfirmDelete(true)}>
             Borrar partido
           </Button>
         )}
@@ -436,7 +487,7 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
           title="¿Borrar este partido?"
           footer={
             <>
-              <Button variant="danger" icon={Trash2} block loading={removing} onClick={onDelete}>
+              <Button variant="danger" block loading={removing} onClick={onDelete}>
                 Borrar
               </Button>
               <Button variant="tertiary" block onClick={() => setConfirmDelete(false)}>

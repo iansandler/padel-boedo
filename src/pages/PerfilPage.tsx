@@ -1,19 +1,30 @@
-import { CalendarDays, LogOut, Pencil, ScrollText, ShieldCheck, Sparkles, Users, Wallet } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { ME_KEY, useData } from '../context/DataContext'
 import { addDays, monthAR, todayAR } from '../lib/dates'
-import { fmtMonth, money } from '../lib/format'
-import { balances } from '../lib/money'
+import { money, monthName } from '../lib/format'
 import { nextNight } from '../lib/night'
-import { availabilityOf, windowNights } from '../lib/priority'
-import { effectiveDate, monthOf, type PadelEvent, type Signup } from '../lib/types'
+import { AVAILABILITY, availabilityOf, windowNights } from '../lib/priority'
+import type { PadelEvent, Signup } from '../lib/types'
+import { setThemePref, useThemePref, type ThemePref } from '../lib/theme'
 import { useAction } from '../lib/useAction'
-import { Avatar, Button, Card, Field, ListRow, Notice, Option, PageHeader, Section, Segmented, Sheet, Stat } from '../ui'
+import {
+  Avatar,
+  Button,
+  Card,
+  Field,
+  ListRow,
+  Notice,
+  Option,
+  Options,
+  PageHeader,
+  Section,
+  Segmented,
+  Sheet,
+} from '../ui'
 import { IS_DEMO, resetDemo } from '../store/local'
-import { RowIcon } from './perfil/RowIcon'
 import { useFocusOnOpen } from './perfil/useFocusOnOpen'
-import { defaultMonth } from './plata/model'
+import { defaultMonth, monthStatus, signedMoney, usePlataModel, type MonthStatus } from './plata/model'
 import '../styles/perfil.css'
 
 // índice = Date.getDay() (0 = domingo)
@@ -24,23 +35,47 @@ const CUPOS_OPTIONS = [
   { value: '8', label: '8' },
 ] as const
 
-// de quién sos y de tu email
+const THEME_OPTIONS: { value: ThemePref; label: string }[] = [
+  { value: 'light', label: 'Claro' },
+  { value: 'dark', label: 'Oscuro' },
+  { value: 'system', label: 'Automático' },
+]
 
 type Cupos = (typeof CUPOS_OPTIONS)[number]['value']
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+// lo mismo que dice "Tu cuenta" en Plata, en una línea
+function AccountTrailing({ status, balance }: { status: MonthStatus; balance: number }) {
+  if (status.kind === 'due')
+    return (
+      <span className="num">
+        {status.caption} <span className="t-strong">{money(status.amount)}</span>
+      </span>
+    )
+  if (status.kind === 'paid') return <span>Al día</span>
+  if (status.kind === 'unset') return <span>Sin monto</span>
+  const v = Math.round(balance)
+  if (v === 0) return <span>Al día</span>
+  return <span className={`num t-strong ${v > 0 ? 't-positive' : 't-negative'}`}>{signedMoney(v)}</span>
+}
 
 export function PerfilPage() {
   const data = useData()
   const auth = useAuth()
-  const { group, players, events, signups, ledger, myPlayerId } = data
+  const { group, players, events, signups, myPlayerId } = data
 
   const [editingName, setEditingName] = useState(false)
   const [editingAbono, setEditingAbono] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const theme = useThemePref()
 
   const me = players.find((p) => p.id === myPlayerId)
   const month = monthAR()
   const today = todayAR()
 
+  // mi prioridad para la próxima fecha: jugaste/afuera salen del mismo cálculo
+  // que el puntaje (últimas fechas), así los números cierran
   const mine = useMemo(() => {
     if (!myPlayerId) return { played: 0, out: 0, score: 0 }
     const byEvent = new Map<string, Signup[]>()
@@ -49,15 +84,7 @@ export function PerfilPage() {
       if (list) list.push(s)
       else byEvent.set(s.eventId, [s])
     }
-    let played = 0
-    let out = 0
-    for (const e of events) {
-      if (e.status !== 'jugada' || monthOf(effectiveDate(e)) !== month) continue
-      const s = byEvent.get(e.id)?.find((x) => x.playerId === myPlayerId)
-      if (s?.status === 'jugo') played++
-      else if (s?.status === 'anotado' || s?.status === 'cedio') out++
-    }
-    // puntaje para la próxima fecha (o una fecha futura si no hay ninguna)
+    // la próxima fecha (o una fecha futura si no hay ninguna)
     const target: PadelEvent = nextNight(events, today) ?? {
       id: 'perfil-proxima',
       date: addDays(today, 1),
@@ -69,16 +96,14 @@ export function PerfilPage() {
       createdAt: '',
     }
     const history = events.map((e) => ({ event: e, signups: byEvent.get(e.id) ?? [] }))
-    const score = availabilityOf(myPlayerId, windowNights(target, history)).score
-    return { played, out, score }
-  }, [myPlayerId, signups, events, month, today, group?.abonoCupos])
+    const av = availabilityOf(myPlayerId, windowNights(target, history))
+    return { played: av.played, out: av.out, score: av.score }
+  }, [myPlayerId, signups, events, today, group?.abonoCupos])
 
-  // mismo saldo que muestra Plata: acumulado hasta el mes del próximo jueves
-  const balance = useMemo(() => {
-    if (!myPlayerId) return 0
-    return Math.round(balances(ledger, defaultMonth(events, today))[myPlayerId] ?? 0)
-  }, [ledger, events, today, myPlayerId])
-  const balanceLabel = balance > 0 ? 'A favor' : balance < 0 ? 'Debés' : 'Al día'
+  // mi cuenta, igual que "Tu cuenta" en Plata: el mes del próximo jueves
+  const plataMonth = defaultMonth(events, today)
+  const plata = usePlataModel(plataMonth)
+  const account = myPlayerId ? monthStatus(plata, myPlayerId) : null
 
   const abonoLabel =
     group?.abonoWeekday != null ? `${WEEKDAYS[group.abonoWeekday]} · ${group.abonoCupos} lugares` : 'Sin abono'
@@ -105,59 +130,63 @@ export function PerfilPage() {
         </Notice>
       )}
 
-      <Card hero className="perfil-hero">
-        <Avatar id={me?.id ?? 'yo'} name={me?.name ?? '?'} size={56} me />
-        <div className="perfil-hero__text">
-          <div className="t-title-2 truncate">{me?.name ?? 'Sin jugador'}</div>
-          {me?.email && <div className="t-footnote truncate">{me.email}</div>}
+      {/* quién soy: una fila, como Ajustes de iOS */}
+      <Card flush>
+        <div className="list perfil-me">
+          <ListRow
+            leading={<Avatar id={me?.id ?? 'yo'} name={me?.name ?? '?'} size={44} me />}
+            title={<span className="t-strong">{me?.name ?? 'Sin jugador'}</span>}
+            subtitle={me?.email ?? undefined}
+            trailing={
+              me && (
+                <Button variant="subtle" size="sm" aria-label="Editar nombre" onClick={() => setEditingName(true)}>
+                  Editar
+                </Button>
+              )
+            }
+          />
         </div>
-        {me && (
-          <Button variant="tertiary" size="sm" icon={Pencil} onClick={() => setEditingName(true)}>
-            Editar nombre
-          </Button>
-        )}
       </Card>
 
-      <Section title="Tu mes" action={<span className="t-footnote">{fmtMonth(month)}</span>}>
+      {/* una fila con su porqué, como "Tu cuenta" en Plata */}
+      <Section title="Prioridad">
         <Card flush>
-          <div className="stat-row perfil-stats">
-            <Stat value={mine.played} label="Jugaste" />
-            <Stat value={mine.out} label="Afuera" />
-            <Stat value={mine.score < 0 ? `−${-mine.score}` : mine.score} label="Puntaje" />
-          </div>
-          <div className="list perfil-divided">
+          <div className="list">
             <ListRow
-              leading={<RowIcon icon={Wallet} tone="accent" />}
-              title="Saldo"
-              subtitle={balanceLabel}
-              trailing={
-                balance !== 0 && (
-                  <span className={`num t-strong ${balance > 0 ? 't-positive' : 't-negative'}`}>
-                    {money(Math.abs(balance))}
-                  </span>
-                )
-              }
-              to="/plata"
+              title="Tu puntaje"
+              subtitle={`Jugaste ${mine.played} · quedaste afuera ${mine.out}`}
+              trailing={<span className="num t-strong">{mine.score < 0 ? `−${-mine.score}` : mine.score}</span>}
+              to="/reglas"
               chevron
             />
           </div>
         </Card>
+        <p className="t-footnote perfil-foot">
+          Cuenta las últimas {AVAILABILITY.ventana} fechas. Quedar afuera suma más que jugar.
+        </p>
       </Section>
+
+      {account && myPlayerId && (
+        <Section title="Plata">
+          <Card flush>
+            <div className="list">
+              <ListRow
+                title="Tu cuenta"
+                subtitle={plataMonth !== month ? cap(monthName(plataMonth)) : undefined}
+                trailing={<AccountTrailing status={account} balance={plata.balance(myPlayerId)} />}
+                to="/plata"
+                chevron
+              />
+            </div>
+          </Card>
+        </Section>
+      )}
 
       <Section title="El abono">
         <Card flush>
-          <div className="list perfil-list">
-            {group && (
-              <ListRow
-                leading={<RowIcon icon={CalendarDays} />}
-                title="Día"
-                trailing={abonoLabel}
-                onClick={() => setEditingAbono(true)}
-                chevron
-              />
-            )}
+          <div className="list">
+            {group && <ListRow title="Día" trailing={abonoLabel} onClick={() => setEditingAbono(true)} chevron />}
             <ListRow
-              leading={<RowIcon icon={Users} />}
               title="Jugadores"
               trailing={<span className="num">{activePlayers}</span>}
               to="/perfil/jugadores"
@@ -167,28 +196,26 @@ export function PerfilPage() {
         </Card>
       </Section>
 
+      <Section title="Apariencia">
+        <Segmented label="Apariencia" options={THEME_OPTIONS} value={theme} onChange={setThemePref} />
+      </Section>
+
       <Section title="Cómo funciona">
         <Card flush>
-          <div className="list perfil-list">
-            <ListRow leading={<RowIcon icon={ScrollText} />} title="Reglas" to="/reglas" chevron />
-            <ListRow leading={<RowIcon icon={Sparkles} />} title="Guía rápida" to="/guia" chevron />
-            <ListRow leading={<RowIcon icon={ShieldCheck} />} title="Privacidad" to="/privacidad" chevron />
+          <div className="list">
+            <ListRow title="Reglas" to="/reglas" chevron />
+            <ListRow title="Guía rápida" to="/guia" chevron />
+            <ListRow title="Privacidad" to="/privacidad" chevron />
           </div>
         </Card>
       </Section>
 
       {!auth.isLocal && (
-        <Section title="Cuenta">
-          <Card flush>
-            <div className="list perfil-list">
-              <ListRow
-                leading={<RowIcon icon={LogOut} tone="danger" />}
-                title={<span className="t-negative">Salir de este dispositivo</span>}
-                onClick={() => setLeaving(true)}
-              />
-            </div>
-          </Card>
-        </Section>
+        <Card flush>
+          <div className="list perfil-leave">
+            <ListRow title={<span className="t-negative">Salir de este dispositivo</span>} onClick={() => setLeaving(true)} />
+          </div>
+        </Card>
       )}
 
       <p className="t-footnote t-center">Pádel Boedo</p>
@@ -311,12 +338,13 @@ function AbonoSheet({
     >
       <div className="stack stack--sm">
         <span className="field__label">Día</span>
-        <div className="perfil-days">
+        {/* lista agrupada, como Ajustes de iOS: el elegido lleva ✓ */}
+        <Options>
           {WEEKDAY_ORDER.map((d) => (
             <Option key={d} title={WEEKDAYS[d]} selected={day === d} onClick={() => setDay(d)} />
           ))}
           <Option title="Sin abono" selected={day === null} onClick={() => setDay(null)} />
-        </div>
+        </Options>
       </div>
 
       {day !== null && (

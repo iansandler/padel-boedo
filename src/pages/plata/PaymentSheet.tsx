@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useData } from '../../context/DataContext'
 import { monthName } from '../../lib/format'
-import { Avatar, Button, Chip, Field, MoneyInput, Sheet } from '../../ui'
+import { Button, Chip, Field, MoneyInput, Sheet } from '../../ui'
 import { OweLine } from './Balance'
 import { byName, oweLine, type PlataModel } from './model'
 import { useSheetAction } from './useSheetAction'
@@ -77,15 +77,10 @@ export function PaymentSheet({
       </div>
 
       <div className="field">
-        <span className="field__label">¿Quién pagó?</span>
-        <div className="chips" role="group" aria-label="¿Quién pagó?">
+        <span className="field__label">Pagó</span>
+        <div className="chips" role="group" aria-label="Quién pagó">
           {people.map((id) => (
-            <Chip
-              key={id}
-              selected={id === pid}
-              onClick={() => pick(id)}
-              leading={<Avatar id={id} name={model.name(id)} size={30} />}
-            >
+            <Chip key={id} selected={id === pid} onClick={() => pick(id)}>
               {id === me ? 'Yo' : model.name(id)}
             </Chip>
           ))}

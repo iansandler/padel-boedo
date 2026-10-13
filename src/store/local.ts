@@ -203,6 +203,17 @@ export class LocalStore implements Store {
     })
   }
 
+  async closeEventIfOpen(id: string, notes: string) {
+    let closed = false
+    this.mutate((d) => {
+      const i = d.events.findIndex((x) => x.id === id)
+      if (i < 0 || (d.events[i].status !== 'abierta' && d.events[i].status !== 'confirmada')) return
+      d.events[i] = { ...d.events[i], status: 'jugada', notes }
+      closed = true
+    })
+    return closed
+  }
+
   async deleteEvent(id: string) {
     this.mutate((d) => {
       d.events = d.events.filter((x) => x.id !== id)

@@ -1,8 +1,7 @@
-import { Plus } from 'lucide-react'
 import { useData } from '../../context/DataContext'
-import { fmtDay, monthName } from '../../lib/format'
+import { fmtDay } from '../../lib/format'
 import type { LedgerEntry } from '../../lib/types'
-import { Avatar, Button, Pill, Sheet } from '../../ui'
+import { Button, Sheet } from '../../ui'
 import { BalanceAmount, OweLine } from './Balance'
 import { LedgerRow } from './LedgerRow'
 import { oweLine, type PlataModel } from './model'
@@ -29,7 +28,6 @@ export function PlayerSheet({
   const self = pid === myPlayerId
   const name = model.name(pid)
   const entries = model.monthLedger.filter((e) => e.playerId === pid)
-  const month = monthName(model.month)
 
   // el título va como texto: es el nombre accesible del panel
   return (
@@ -38,24 +36,21 @@ export function PlayerSheet({
       onClose={onClose}
       title={name}
       footer={
-        <Button variant="primary" size="lg" block icon={Plus} onClick={onPay}>
+        <Button variant={model.toPay(pid) > 0 ? 'primary' : 'secondary'} size="lg" block onClick={onPay}>
           Registrar pago
         </Button>
       }
     >
-      <div className="row">
-        <Avatar id={pid} name={name} size={48} me={self} />
-        <div className="stack stack--sm grow">
-          <BalanceAmount value={model.balance(pid)} self={self} />
-          <OweLine owe={oweLine(model, pid, self)} />
-        </div>
+      <div className="stack stack--sm">
+        <BalanceAmount value={model.balance(pid)} self={self} />
+        <OweLine owe={oweLine(model, pid, self)} />
       </div>
 
       <div className="stack stack--sm">
-        <div className="row spread">
-          <h3 className="plata-label">En {month}</h3>
-          {model.abonoMonth && <Pill>{model.isMember(pid) ? 'Abonado' : 'Invitado'}</Pill>}
-        </div>
+        <h3 className="t-label">
+          Movimientos
+          {model.abonoMonth && !model.isMember(pid) && ' · invitado'}
+        </h3>
         {entries.length > 0 ? (
           <div className="plata-box">
             <div className="list">
@@ -70,7 +65,7 @@ export function PlayerSheet({
             </div>
           </div>
         ) : (
-          <p className="t-footnote">Sin movimientos en {month}</p>
+          <p className="t-footnote">Todavía nada este mes</p>
         )}
       </div>
     </Sheet>

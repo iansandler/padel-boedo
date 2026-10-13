@@ -1,4 +1,3 @@
-import type { LucideIcon } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useData } from '../../context/DataContext'
@@ -29,27 +28,12 @@ export function InfoPage({ title, children }: { title: string; children: ReactNo
   )
 }
 
-export function InfoCard({
-  icon: Icon,
-  title,
-  id,
-  children,
-}: {
-  icon: LucideIcon
-  title: string
-  id?: string
-  children: ReactNode
-}) {
+export function InfoCard({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
     <section id={id} className="card perfil-info" aria-labelledby={id ? `${id}-title` : undefined}>
-      <div className="perfil-info__head">
-        <span className="perfil-info__icon" aria-hidden>
-          <Icon size={18} strokeWidth={2.2} />
-        </span>
-        <h2 className="t-title-3" id={id ? `${id}-title` : undefined}>
-          {title}
-        </h2>
-      </div>
+      <h2 className="t-title-3" id={id ? `${id}-title` : undefined}>
+        {title}
+      </h2>
       {children}
     </section>
   )

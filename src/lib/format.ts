@@ -44,6 +44,17 @@ export function fmtDayName(date: string): string {
   return `${cap(DOW_LONG[d.getDay()])} ${d.getDate()}`
 }
 
+/** "Jueves" */
+export function fmtWeekday(date: string): string {
+  return cap(DOW_LONG[atNoon(date).getDay()])
+}
+
+/** "Jueves 15/10" */
+export function fmtDayShort(date: string): string {
+  const d = atNoon(date)
+  return `${cap(DOW_LONG[d.getDay()])} ${d.getDate()}/${d.getMonth() + 1}`
+}
+
 /** "15/10" */
 export function fmtShort(date: string): string {
   const d = atNoon(date)

@@ -13,6 +13,7 @@ import { JuevesPage } from './pages/JuevesPage'
 import { JugadoresPage } from './pages/JugadoresPage'
 import { JugadorPage } from './pages/JugadorPage'
 import { PartidoPage } from './pages/PartidoPage'
+import { guiaVista } from './pages/perfil/guia'
 import { PerfilPage } from './pages/PerfilPage'
 import { PlataPage } from './pages/PlataPage'
 import { PrivacidadPage } from './pages/PrivacidadPage'
@@ -42,9 +43,9 @@ function LoadingScreen() {
     <main className="page" aria-busy="true" aria-label="Cargando">
       <div className="page-header" />
       <Skeleton height={34} width="55%" />
-      <Skeleton height={260} radius={20} />
-      <Skeleton height={64} radius={20} />
-      <Skeleton height={64} radius={20} />
+      <Skeleton height={260} radius={14} />
+      <Skeleton height={64} radius={14} />
+      <Skeleton height={64} radius={14} />
     </main>
   )
 }
@@ -81,7 +82,8 @@ function Shell() {
   // otro dispositivo): en ambos casos, "¿Quién sos?"
   if ((needsRegistration || needsPlayerLink) && !isPublic) return <AccesoPage />
 
-  const showNav = group !== null && location.pathname !== '/guia'
+  // la guía de la primera vez va sin barra; si se vuelve a ver desde Perfil, con barra
+  const showNav = group !== null && !(location.pathname === '/guia' && !guiaVista())
 
   return (
     <>

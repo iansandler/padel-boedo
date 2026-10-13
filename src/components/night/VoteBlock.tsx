@@ -1,8 +1,7 @@
-import { Star } from 'lucide-react'
 import { useState } from 'react'
 import { useData } from '../../context/DataContext'
 import { decimal } from '../../lib/format'
-import { Avatar, Button, Sheet, useToast } from '../../ui'
+import { Button, Sheet, useToast } from '../../ui'
 import { errorMessage } from '../../lib/useAction'
 import type { NightInfo } from './useNight'
 
@@ -16,9 +15,9 @@ export function FiguraLine({ night }: { night: NightInfo }) {
   const top = votes.reduce((a, b) => (b.avg > a.avg ? b : a))
   return (
     <div className="row row--sm">
-      <Star size={16} className="t-warning" aria-hidden />
+      <span className="t-label">Figura</span>
       <span className="t-subhead">
-        Figura: <span className="t-strong">{night.names[top.playerId] ?? '?'}</span> · {decimal(top.avg)}
+        <span className="t-strong">{night.names[top.playerId] ?? '?'}</span> · <span className="num">{decimal(top.avg)}</span>
       </span>
     </div>
   )
@@ -57,7 +56,7 @@ export function VoteButton({ night }: { night: NightInfo }) {
 
   return (
     <>
-      <Button variant="tonal" icon={Star} onClick={openSheet}>
+      <Button block onClick={openSheet}>
         Votar la figura
       </Button>
       <Sheet
@@ -66,7 +65,7 @@ export function VoteButton({ night }: { night: NightInfo }) {
           setOpen(false)
           void data.refresh()
         }}
-        title="¿Cómo jugó cada uno?"
+        title="Votar la figura"
         footer={
           <Button
             variant="primary"
@@ -75,7 +74,7 @@ export function VoteButton({ night }: { night: NightInfo }) {
             onClick={() => {
               setOpen(false)
               void data.refresh()
-              show('¡Gracias!')
+              show('Votos guardados')
             }}
           >
             Listo
@@ -85,10 +84,7 @@ export function VoteButton({ night }: { night: NightInfo }) {
         <div className="t-footnote">Del 1 al 10 · anónimo · no cuenta para el ranking</div>
         {targets.map((pid) => (
           <div key={pid} className="stack stack--sm">
-            <span className="row row--sm">
-              <Avatar id={pid} name={night.names[pid] ?? '?'} size={28} />
-              <span className="t-strong">{night.names[pid]}</span>
-            </span>
+            <span className="t-strong">{night.names[pid]}</span>
             <div className="vote-scale" role="radiogroup" aria-label={`Nota para ${night.names[pid]}`}>
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                 <button

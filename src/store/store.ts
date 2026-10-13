@@ -23,6 +23,8 @@ export type EventPatch = {
   turno?: PadelEvent['turno'] | null
   venue?: string | null
   playDate?: string | null
+  /** nota interna de la fecha ('auto' = se cerró sola) */
+  notes?: string | null
 }
 
 export type VoteSummary = { eventId: string; playerId: string; avg: number; votes: number }
@@ -56,6 +58,9 @@ export interface Store {
   saveEvent(e: PadelEvent, groupId: string): Promise<void>
   /** cambiar SOLO algunos campos de una fecha (nunca pisa lo que cambió otro dispositivo) */
   patchEvent(id: string, patch: EventPatch): Promise<void>
+  /** cerrar una fecha SOLO si sigue abierta (cierre automático: si otro
+   *  dispositivo ya la cerró, no hace nada y devuelve false) */
+  closeEventIfOpen(id: string, notes: string): Promise<boolean>
   /** borrar una fecha del abono creada por error (solo si no tiene inscripciones) */
   deleteEvent(id: string): Promise<void>
   saveSignup(s: Signup, groupId: string): Promise<void>
@@ -81,5 +86,6 @@ export function applyEventPatch(e: PadelEvent, patch: EventPatch): PadelEvent {
   if (patch.turno !== undefined) out.turno = patch.turno ?? undefined
   if (patch.venue !== undefined) out.venue = patch.venue ?? undefined
   if (patch.playDate !== undefined) out.playDate = patch.playDate ?? undefined
+  if (patch.notes !== undefined) out.notes = patch.notes ?? undefined
   return out
 }

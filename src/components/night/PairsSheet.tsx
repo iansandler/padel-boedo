@@ -1,8 +1,7 @@
-import { Pin } from 'lucide-react'
 import { useData } from '../../context/DataContext'
 import type { Pair } from '../../lib/types'
 import { useAction } from '../../lib/useAction'
-import { Option, Sheet } from '../../ui'
+import { Option, Options, Sheet } from '../../ui'
 import { MatchOptionCard } from '../MatchOptionCard'
 import { pairOptions, teamName, type NightInfo } from './useNight'
 
@@ -26,14 +25,16 @@ export function PairsSheet({ night, open, onClose }: { night: NightInfo; open: b
   return (
     <Sheet open={open} onClose={onClose} title="Parejas">
       <div className="stack">
+        <div className="t-footnote">Tocá una para elegirla · el % es la chance de ganar</div>
         {fixed && (
-          <Option
-            icon={Pin}
-            title="Parejas fijas del mes"
-            subtitle={`${teamName(fixed[0], night.names)} vs ${teamName(fixed[1], night.names)}`}
-            disabled={busy}
-            onClick={() => choose(fixed)}
-          />
+          <Options>
+            <Option
+              title="Parejas fijas del mes"
+              subtitle={`${teamName(fixed[0], night.names)} vs ${teamName(fixed[1], night.names)}`}
+              disabled={busy}
+              onClick={() => choose(fixed)}
+            />
+          </Options>
         )}
         {options.map((opt, i) => (
           <div

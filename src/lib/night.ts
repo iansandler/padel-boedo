@@ -1,6 +1,15 @@
 import { addDays } from './dates'
-import { mondayOf } from './priority'
-import { effectiveDate, newId, type Match, type PadelEvent, type Signup, type SignupStatus } from './types'
+import { computeLineup, membersFor, mondayOf } from './priority'
+import {
+  effectiveDate,
+  monthOf,
+  newId,
+  type AbonoMonth,
+  type Match,
+  type PadelEvent,
+  type Signup,
+  type SignupStatus,
+} from './types'
 
 // ============================================================
 // La noche del jueves: quién jugó, quién quedó afuera, quién cedió o faltó.
@@ -12,16 +21,26 @@ import { effectiveDate, newId, type Match, type PadelEvent, type Signup, type Si
 // ============================================================
 
 /** cómo terminó cada uno esa noche (lo que se marca al cerrar/corregir).
- *  nada = "No estaba": la inscripción se borra (neutro, como salir de la espera) */
-export type NightMark = 'jugo' | 'afuera' | 'cedio' | 'no_show' | 'baja' | 'nada'
+ *  nada = "No estaba": la inscripción se borra (neutro, como salir de la espera)
+ *  aviso_antes / aviso_dia = avisó por WhatsApp que no iba (y nunca tocó la
+ *  app): se guarda como la baja que hubiera hecho, con esa hora, y el motor de
+ *  prioridad aplica la regla de siempre (antes con reemplazo 0, el mismo día −2) */
+export type NightMark = 'jugo' | 'afuera' | 'cedio' | 'no_show' | 'baja' | 'aviso_antes' | 'aviso_dia' | 'nada'
 
 export const MARK_LABEL: Record<NightMark, string> = {
   jugo: 'Jugó',
   afuera: 'Afuera',
   cedio: 'Cedió',
-  no_show: 'Faltó',
+  no_show: 'Faltó sin avisar',
   baja: 'Se bajó',
+  aviso_antes: 'Avisó antes',
+  aviso_dia: 'Avisó el mismo día',
   nada: 'No estaba',
+}
+
+/** la hora de una baja avisada por WhatsApp: mediodía (AR) del día anterior o del mismo día */
+function avisoAt(day: string, mark: 'aviso_antes' | 'aviso_dia'): string {
+  return `${mark === 'aviso_antes' ? addDays(day, -1) : day}T15:00:00Z`
 }
 
 function markFromStatus(status: SignupStatus): NightMark {
@@ -68,6 +87,8 @@ export function resolveNightStatuses(
   eventSignups: Signup[],
   marks: Record<string, NightMark>,
   nowIso: string,
+  /** el día de la noche (para fechar los "Avisó") */
+  day: string = nowIso.slice(0, 10),
 ): Signup[] {
   const out: Signup[] = []
   const seen = new Set<string>()
@@ -92,6 +113,11 @@ export function resolveNightStatuses(
       case 'baja':
         // solo se conserva una baja real (con su hora); no se inventan bajas
         next = s.status === 'baja' ? s : { ...s, status: 'baja', cancelledAt: s.cancelledAt ?? nowIso }
+        break
+      case 'aviso_antes':
+      case 'aviso_dia':
+        // elección explícita de quien cierra: la baja que hubiera hecho en la app
+        next = { ...s, status: 'baja', cancelledAt: avisoAt(day, mark) }
         break
     }
     if (next.status !== s.status || next.cancelledAt !== s.cancelledAt) out.push(next)
@@ -174,6 +200,99 @@ export function pendingNights(events: PadelEvent[], signups: Signup[], matches: 
         (e.kind === 'abono' || signups.some((s) => s.eventId === e.id && s.status !== 'baja')),
     )
     .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))
+}
+
+// ============================================================
+// Cierre automático. Una noche que nadie cerró no cuenta para la prioridad
+// ni se cobra: la lista del lunes siguiente saldría como si no se hubiera
+// jugado. Por eso se cierra sola (y se GUARDA, para que quede congelada):
+//  - si hay un partido de esa noche y todos los de la lista jugaron, apenas
+//    pasa el día (los del partido jugaron, la espera quedó afuera);
+//  - si no hay partido, el lunes siguiente, con la lista completa: jugó la
+//    lista, la espera quedó afuera (lo mismo que "Cerrar" sin tocar nada).
+// Si algo no cierra (alguien de la lista no está en el partido, lista
+// incompleta), no se adivina: queda para que lo cierre una persona.
+// ============================================================
+
+/** desde esta fecha las noches se cierran solas (las viejas, a mano) */
+export const AUTO_CLOSE_FROM = '2026-10-15'
+
+/** marca que deja el cierre automático en events.notes */
+export const AUTO_CLOSE_NOTE = 'auto'
+
+/** el lunes en que una noche sin partido se cierra sola */
+export function autoCloseDay(event: PadelEvent): string {
+  return addDays(mondayOf(effectiveDate(event)), 7)
+}
+
+/** ¿esta noche se va a cerrar sola si nadie hace nada? */
+export function closesByItself(event: PadelEvent, cupoSize: number): boolean {
+  return isThursdayEvent(event) && effectiveDate(event) >= AUTO_CLOSE_FROM && cupoSize >= event.cupos
+}
+
+export type AutoClose = { event: PadelEvent; marks: Record<string, NightMark>; reason: 'partido' | 'lunes' }
+
+export function autoClosePlan(input: {
+  events: PadelEvent[]
+  signups: Signup[]
+  matches: Match[]
+  abonoMonths: AbonoMonth[]
+  rankingPoints: Record<string, number>
+  today: string
+}): AutoClose[] {
+  const { matches, abonoMonths, rankingPoints, today } = input
+  const due = input.events
+    .filter(
+      (e) =>
+        isThursdayEvent(e) &&
+        (e.status === 'abierta' || e.status === 'confirmada') &&
+        effectiveDate(e) >= AUTO_CLOSE_FROM &&
+        effectiveDate(e) < today,
+    )
+    .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))
+
+  // se cierran en orden: la lista de una noche depende de las anteriores
+  let events = input.events
+  let signups = input.signups
+  const plan: AutoClose[] = []
+  for (const e of due) {
+    const eventSignups = signups.filter((s) => s.eventId === e.id)
+    const month = monthOf(e.date)
+    const { lineup } = computeLineup({
+      target: e,
+      history: events
+        .filter((x) => x.id !== e.id)
+        .map((x) => ({ event: x, signups: signups.filter((s) => s.eventId === x.id) })),
+      abonoMemberIds: membersFor(month, abonoMonths),
+      rankingPoints,
+      monthPairs: abonoMonths.find((m) => m.month === month)?.pairs ?? [],
+      candidateIds: eventSignups.filter((s) => s.status === 'anotado').map((s) => s.playerId),
+      targetSignups: eventSignups,
+    })
+    const played = new Set(matchesOfNight(e, matches).flatMap((m) => [...m.teamA, ...m.teamB]))
+    let marks: Record<string, NightMark>
+    let reason: AutoClose['reason']
+    if (played.size > 0) {
+      if (!lineup.cupo.every((pid) => played.has(pid))) continue
+      marks = defaultMarks(e, eventSignups, lineup.cupo)
+      for (const pid of played) marks[pid] = 'jugo' // invitados o reemplazos
+      reason = 'partido'
+    } else {
+      if (today < autoCloseDay(e) || lineup.cupo.length < e.cupos) continue
+      marks = defaultMarks(e, eventSignups, lineup.cupo)
+      reason = 'lunes'
+    }
+    plan.push({ event: e, marks, reason })
+    // para las noches siguientes, esta ya cuenta como jugada
+    const day = effectiveDate(e)
+    const changes = resolveNightStatuses(e.id, eventSignups, marks, `${day}T23:00:00Z`, day)
+    signups = [
+      ...signups.map((s) => changes.find((c) => c.id === s.id) ?? s),
+      ...changes.filter((c) => !signups.some((s) => s.id === c.id)),
+    ]
+    events = events.map((x) => (x.id === e.id ? { ...x, status: 'jugada' as const } : x))
+  }
+  return plan
 }
 
 /** la próxima fecha a jugar (hoy o después) */

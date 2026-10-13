@@ -13,6 +13,11 @@ export function todayAR(now: Date = new Date()): string {
   return isoDateAR(now)
 }
 
+/** la hora (0–23) en Argentina */
+export function hourAR(now: Date = new Date()): number {
+  return Number(now.toLocaleString('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }))
+}
+
 export function monthAR(now: Date = new Date()): string {
   return todayAR(now).slice(0, 7)
 }

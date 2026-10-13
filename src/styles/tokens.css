@@ -1,60 +1,83 @@
 /* ============================================================
    Pádel Boedo — tokens del sistema de diseño.
-   Oscuro por defecto (como el ícono); claro si el sistema lo pide.
+   Dirección: sobria, grafito neutro, una sola tinta. El color se usa
+   solo para significar algo (a favor / en contra / aviso) y para los
+   datos de un partido (pareja A / pareja B). Nada de colores "porque sí".
+   Claro por defecto (pedido de Ian); oscuro si el usuario lo elige en
+   Perfil › Apariencia (data-theme="dark" en <html>, ver lib/theme.ts).
    Regla: ningún color/medida suelto en componentes, todo sale de acá.
    ============================================================ */
 :root {
-  /* superficies */
-  --bg: #0b0f17;
-  --surface-1: #141a25; /* tarjetas, listas */
-  --surface-2: #1c2431; /* inputs, sheets */
-  --surface-3: #263041; /* presionado, botones secundarios */
-  --separator: rgba(255, 255, 255, 0.07);
-  --border: rgba(255, 255, 255, 0.11);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --scrim: rgba(0, 0, 0, 0.55);
+  /* superficies (grafito neutro, sin tinte azul) */
+  --bg: #f2f2f4;
+  --surface-1: #ffffff;
+  --surface-2: #f4f4f6;
+  --surface-3: #e8e8ec;
+  --separator: rgba(10, 10, 12, 0.08);
+  --border: rgba(10, 10, 12, 0.12);
+  --border-strong: rgba(10, 10, 12, 0.24);
+  --card-border: rgba(10, 10, 12, 0.06);
+  --scrim: rgba(10, 10, 12, 0.36);
 
-  /* texto (contraste sobre surface-1: 15:1 / 8,2:1 / 5,5:1) */
-  --text-1: #f2f5fa;
-  --text-2: #aab4c5;
-  --text-3: #8592a8;
-  --text-disabled: #5a667a;
+  /* texto (contraste sobre surface-1: 17:1 / 7,6:1 / 4,9:1) */
+  --text-1: #0b0b0c;
+  --text-2: #4a4a52;
+  --text-3: #6b6b74;
+  --text-disabled: #a4a4ac;
 
-  /* acento: verde pelota (solo UI, nunca datos) */
-  --accent: #b8e94c;
-  --accent-pressed: #a6d93a;
-  --on-accent: #10170a;
-  --accent-soft: rgba(184, 233, 76, 0.14);
-  --accent-text: #b8e94c;
+  /* acción principal: tinta invertida (negro en claro, blanco en oscuro) */
+  --primary: #0b0b0c;
+  --primary-pressed: #2a2a2e;
+  --on-primary: #ffffff;
 
-  /* semánticos */
-  --positive: #9fdc5a;
-  --positive-soft: rgba(159, 220, 90, 0.14);
-  --negative: #ff6b6b;
-  --negative-soft: rgba(255, 107, 107, 0.14);
-  --warning: #f5c84c;
-  --warning-soft: rgba(245, 200, 76, 0.14);
-  --info: #7cb3ff;
-  --info-soft: rgba(124, 179, 255, 0.14);
+  /* "acento" = la misma tinta: selección, foco, progreso.
+     (nombres históricos: las páginas los usan) */
+  --accent: #0b0b0c;
+  --accent-pressed: #2a2a2e;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(10, 10, 12, 0.05);
+  --accent-text: #0b0b0c;
 
-  /* datos: parejas (azul/naranja, aptos para daltonismo) y podio */
-  --team-a: #5b9cff;
-  --team-b: #ff9f43;
-  --gold: #f5c84c;
-  --silver: #c9d3e1;
-  --bronze: #d79a5b;
+  /* semánticos (apagados; ~5,3:1 sobre blanco, AA aun a 12px) */
+  --positive: #187a42;
+  --positive-soft: rgba(24, 122, 66, 0.1);
+  --negative: #c43532;
+  --negative-soft: rgba(196, 53, 50, 0.08);
+  --on-negative: #ffffff;
+  --warning: #946000;
+  --warning-soft: rgba(148, 96, 0, 0.1);
+  --info: #2f64c8;
+  --info-soft: rgba(47, 100, 200, 0.08);
+
+  /* datos: parejas (azul/naranja, aptos para daltonismo) */
+  --team-a: #2f64c8;
+  --team-b: #c8691f;
+
+  /* switch y control segmentado (gris translúcido, como iOS) */
+  --switch-on: #187a42;
+  --switch-off: rgba(120, 120, 128, 0.2);
+  --seg-track: rgba(118, 118, 128, 0.12);
 
   /* tipografía (fuente del sistema: SF / Roboto, cero bytes, offline) */
   --font: -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --fs-display: 34px;
   --fs-title-1: 28px;
-  --fs-title-2: 22px;
+  --fs-title-2: 20px;
   --fs-title-3: 17px;
   --fs-body: 16px;
   --fs-callout: 15px;
   --fs-subhead: 14px;
   --fs-footnote: 13px;
   --fs-caption: 12px;
+  --fs-micro: 11px;
+
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-semibold: 600;
+  --w-bold: 700;
+
+  /* rótulos de sección: chicos, en mayúsculas, espaciados */
+  --label-tracking: 0.06em;
 
   /* espaciado (4 pt) */
   --s-1: 4px;
@@ -66,17 +89,20 @@
   --s-8: 32px;
   --s-10: 40px;
 
-  /* radios */
-  --r-xs: 6px;
-  --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 20px;
-  --r-xl: 28px;
+  /* radios (contenidos: nada de burbujas) */
+  --r-xs: 5px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 14px;
+  --r-xl: 18px;
   --r-full: 999px;
 
   /* elevación (en oscuro la profundidad la dan las superficies) */
-  --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.55);
-  --shadow-card: none;
+  --shadow-float: 0 18px 50px rgba(10, 10, 12, 0.16);
+  --shadow-card: 0 1px 2px rgba(10, 10, 12, 0.04);
+  --shadow-seg: 0 1px 2px rgba(10, 10, 12, 0.12), 0 0 0 0.5px rgba(10, 10, 12, 0.06);
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --seg-selected: #ffffff;
 
   /* movimiento */
   --ease: cubic-bezier(0.2, 0, 0, 1);
@@ -87,52 +113,57 @@
 
   /* layout */
   --max-w: 560px;
-  --nav-h: 60px;
+  --nav-h: 56px;
   --gutter: 16px;
 
-  color-scheme: dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f2f4f7;
-    --surface-1: #ffffff;
-    --surface-2: #f2f4f7;
-    --surface-3: #e6e9ef;
-    --separator: rgba(12, 16, 24, 0.08);
-    --border: rgba(12, 16, 24, 0.12);
-    --border-strong: rgba(12, 16, 24, 0.22);
-    --scrim: rgba(12, 16, 24, 0.4);
+:root[data-theme='dark'] {
+  --bg: #0b0b0c;
+  --surface-1: #151517; /* tarjetas, listas */
+  --surface-2: #1c1c1f; /* inputs, sheets, teclas */
+  --surface-3: #27272b; /* presionado, botones secundarios */
+  /* paneles (sheets): un nivel más arriba, ver .sheet en components.css */
+  --sheet-1: #1c1c1f;
+  --sheet-2: #26262a;
+  --sheet-3: #313136;
+  --separator: rgba(255, 255, 255, 0.07);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --card-border: rgba(255, 255, 255, 0.06);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --text-1: #f4f4f5;
+  --text-2: #a3a3ab;
+  --text-3: #85858e;
+  --text-disabled: #55555c;
+  /* tinta un poco más baja que el texto: menos encandilamiento a la noche */
+  --primary: #e4e4e7;
+  --primary-pressed: #c9c9cd;
+  --on-primary: #0b0b0c;
+  --accent: #e4e4e7;
+  --accent-pressed: #c9c9cd;
+  --on-accent: #0b0b0c;
+  --accent-soft: rgba(255, 255, 255, 0.07);
+  --accent-text: #f4f4f5;
+  --positive: #5cc98f;
+  --positive-soft: rgba(92, 201, 143, 0.12);
+  --negative: #f07470;
+  --negative-soft: rgba(240, 116, 112, 0.12);
+  --on-negative: #0b0b0c;
+  --warning: #e3b450;
+  --warning-soft: rgba(227, 180, 80, 0.12);
+  --info: #86a9ee;
+  --info-soft: rgba(134, 169, 238, 0.12);
+  --team-a: #6d9cf0;
+  --team-b: #e6955b;
+  --switch-on: #5cc98f;
+  --switch-off: rgba(120, 120, 128, 0.32);
+  --seg-track: #1c1c1f;
+  --shadow-float: 0 18px 50px rgba(0, 0, 0, 0.6);
+  --shadow-card: none;
+  --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --seg-selected: #333338;
 
-    --text-1: #0f1520;
-    --text-2: #445063;
-    --text-3: #5f6b7f;
-    --text-disabled: #9aa3b2;
-
-    --accent: #b8e94c;
-    --accent-pressed: #a6d93a;
-    --on-accent: #10170a;
-    --accent-soft: rgba(132, 184, 30, 0.16);
-    --accent-text: #4f7a0a;
-
-    --positive: #2e7d32;
-    --positive-soft: rgba(46, 125, 50, 0.12);
-    --negative: #d33a3a;
-    --negative-soft: rgba(211, 58, 58, 0.1);
-    --warning: #a36b00;
-    --warning-soft: rgba(163, 107, 0, 0.12);
-    --info: #2f6fdb;
-    --info-soft: rgba(47, 111, 219, 0.1);
-
-    --team-a: #2f6fdb;
-    --team-b: #e07b1a;
-    --gold: #c99a10;
-    --silver: #8b97a8;
-    --bronze: #b0743a;
-
-    --shadow-float: 0 16px 48px rgba(16, 24, 40, 0.18);
-    --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.07);
-
-    color-scheme: light;
-  }
+  color-scheme: dark;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addDays } from './dates'
-import { computeLineup, dropAction } from './priority'
+import { computeLineup, dropAction, membersFor } from './priority'
 import type { PadelEvent, Signup } from './types'
 
 // Simulaciones de varias semanas: se arma la fila, juegan los del cupo, la
@@ -121,5 +121,21 @@ describe('bajarse: opciones según dónde estás', () => {
   })
   it('adentro sin nadie esperando: baja', () => {
     expect(dropAction({ ...lineup, espera: [] }, 'a', '2026-10-15', '2026-10-14')).toEqual({ kind: 'baja', sameDay: false })
+  })
+})
+
+describe('membersFor', () => {
+  const m = (month: string, memberIds: string[]) => ({ id: month, month, cost: 1, memberIds, pairs: [] })
+  it('usa los abonados del mes si está configurado', () => {
+    expect(membersFor('2026-11', [m('2026-10', ['a', 'b']), m('2026-11', ['c'])])).toEqual(['c'])
+  })
+  it('sin configurar: hereda los del último mes configurado', () => {
+    expect(membersFor('2026-12', [m('2026-10', ['a']), m('2026-11', ['b', 'c'])])).toEqual(['b', 'c'])
+  })
+  it('mes configurado sin abonados: también hereda', () => {
+    expect(membersFor('2026-11', [m('2026-10', ['a']), m('2026-11', [])])).toEqual(['a'])
+  })
+  it('nunca hereda de un mes posterior', () => {
+    expect(membersFor('2026-10', [m('2026-11', ['a'])])).toEqual([])
   })
 })

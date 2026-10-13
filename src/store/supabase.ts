@@ -369,6 +369,7 @@ export class SupabaseStore implements Store {
     if (patch.status !== undefined) row.status = patch.status
     if (patch.cupos !== undefined) row.cupos = patch.cupos
     if (patch.pairs !== undefined) row.pairs = patch.pairs
+    if (patch.notes !== undefined) row.notes = patch.notes
     const v9: Record<string, unknown> = {}
     if (patch.turno !== undefined) v9.turno = patch.turno
     if (patch.venue !== undefined) v9.venue = patch.venue
@@ -384,6 +385,17 @@ export class SupabaseStore implements Store {
     const { data, error } = await this.client.from('events').update(row).eq('id', id).select('id')
     if (error) throw new Error(error.message)
     if (!data || data.length === 0) throw new Error('la fecha ya no existe')
+  }
+
+  async closeEventIfOpen(id: string, notes: string) {
+    const { data, error } = await this.client
+      .from('events')
+      .update({ status: 'jugada', notes })
+      .eq('id', id)
+      .in('status', ['abierta', 'confirmada'])
+      .select('id')
+    if (error) throw new Error(error.message)
+    return (data?.length ?? 0) > 0
   }
 
   async deleteEvent(id: string) {

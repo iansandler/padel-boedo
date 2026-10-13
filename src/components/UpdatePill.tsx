@@ -1,4 +1,3 @@
-import { RefreshCw } from 'lucide-react'
 import { useEffect } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Button } from '../ui'
@@ -31,7 +30,7 @@ export function UpdatePill() {
   return (
     <div className="update-pill" role="status">
       <span>Nueva versión</span>
-      <Button variant="primary" size="sm" icon={RefreshCw} onClick={() => void updateServiceWorker(true)}>
+      <Button variant="primary" size="sm" onClick={() => void updateServiceWorker(true)}>
         Actualizar
       </Button>
     </div>

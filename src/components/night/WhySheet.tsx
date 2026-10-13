@@ -1,11 +1,13 @@
-import { CalendarCheck, Medal, ShieldAlert, Sparkles, UserRound } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { AVAILABILITY, dayTierLabel } from '../../lib/priority'
 import { fmtShort } from '../../lib/format'
-import { Avatar, ListRow, Sheet } from '../../ui'
+import { Card, ListRow, Sheet, Status } from '../../ui'
 import type { NightInfo } from './useNight'
 
-// "¿Por qué está ahí?": los criterios de un jugador, sin prosa.
+// "¿Por qué está ahí?": los criterios de un jugador, en el orden en que
+// deciden, como filas dato/valor (sin prosa ni íconos).
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export function WhySheet({ night, playerId, onClose }: { night: NightInfo; playerId: string | null; onClose: () => void }) {
   if (!playerId) return null
@@ -13,50 +15,49 @@ export function WhySheet({ night, playerId, onClose }: { night: NightInfo; playe
   const name = night.names[playerId] ?? '?'
   const inCupo = night.lineup.cupo.indexOf(playerId)
   const inWait = night.lineup.espera.indexOf(playerId)
-  const where = inCupo >= 0 ? `Juega · ${inCupo + 1}º` : inWait >= 0 ? `En espera · ${inWait + 1}º` : ''
 
   return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={
-        <span className="row row--sm">
-          <Avatar id={playerId} name={name} size={32} /> {name}
-        </span>
-      }
-    >
+    <Sheet open onClose={onClose} title={name}>
       {s && (
         <div className="stack">
-          <div className="t-subhead">{where}</div>
-          <div className="card card--flush">
+          {inCupo >= 0 ? (
+            <Status tone="positive" large>
+              Juega · {inCupo + 1}º
+            </Status>
+          ) : (
+            inWait >= 0 && (
+              <Status tone="warning" large>
+                En espera · {inWait + 1}º
+              </Status>
+            )
+          )}
+          <Card flush>
             <div className="list">
-              {s.tierAbonado === 1 && (
-                <ListRow leading={<UserRound size={20} />} title="Invitado" subtitle="Entra después de los abonados" />
-              )}
               <ListRow
-                leading={<CalendarCheck size={20} />}
-                title={`Se anotó el ${dayTierLabel(s.dayTier)}`}
-                subtitle="Antes gana"
+                title="Categoría"
+                subtitle={s.tierAbonado === 1 ? 'Entra después de los abonados' : undefined}
+                trailing={s.tierAbonado === 1 ? 'Invitado' : 'Abonado'}
               />
+              <ListRow title="Se anotó" subtitle="El que se anota antes entra primero" trailing={cap(dayTierLabel(s.dayTier))} />
               <ListRow
-                leading={<Sparkles size={20} />}
-                title={`Puntaje ${s.score}`}
-                subtitle={`Jugó ${s.played} · afuera ${s.out} · últimas ${AVAILABILITY.ventana} fechas`}
+                title="Prioridad"
+                subtitle={`Últimas ${AVAILABILITY.ventana}: jugó ${s.played}, quedó afuera ${s.out}`}
+                trailing={<span className="num t-strong">{s.score}</span>}
               />
               {s.penalty > 0 && (
                 <ListRow
-                  leading={<ShieldAlert size={20} className="t-negative" />}
-                  title={`Penalización −${s.penalty}`}
+                  title="Penalización"
                   subtitle="Por bajarse tarde o faltar"
+                  trailing={<span className="num t-negative">−{s.penalty}</span>}
                 />
               )}
               <ListRow
-                leading={<Medal size={20} />}
-                title={s.lastOut ? `Último afuera: ${fmtShort(s.lastOut)}` : 'Nunca quedó afuera'}
-                subtitle={`Desempate · después, ranking ${s.rankingPoints}`}
+                title="Última vez afuera"
+                subtitle="Si empatan, entra el más reciente"
+                trailing={<span className="num">{s.lastOut ? fmtShort(s.lastOut) : 'Nunca'}</span>}
               />
             </div>
-          </div>
+          </Card>
           <Link to="/reglas" className="t-footnote t-center">
             Ver las reglas
           </Link>

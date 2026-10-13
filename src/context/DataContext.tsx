@@ -11,9 +11,17 @@ import {
 } from 'react'
 import { addDays, atNoon, todayAR } from '../lib/dates'
 import { effectiveLedger, newPayment } from '../lib/money'
-import { removalsFromMarks, resolveNightStatuses, type NightMark, type NightOutcome } from '../lib/night'
+import {
+  AUTO_CLOSE_NOTE,
+  autoClosePlan,
+  removalsFromMarks,
+  resolveNightStatuses,
+  type NightMark,
+  type NightOutcome,
+} from '../lib/night'
 import { computeAll } from '../lib/ratings'
 import {
+  effectiveDate,
   newId,
   type AbonoMonth,
   type ComputedState,
@@ -98,7 +106,8 @@ type DataContextValue = {
   /** mi jugador (claimed por mi usuario) */
   myPlayerId: string | null
   // jugadores y partidos
-  addPlayer: (name: string) => Promise<void>
+  /** crea un jugador (o reusa/reactiva uno con el mismo nombre) y devuelve su id */
+  addPlayer: (name: string) => Promise<string>
   renamePlayer: (id: string, name: string) => Promise<void>
   setPlayerEmail: (id: string, email: string) => Promise<void>
   setPlayerActive: (id: string, active: boolean) => Promise<void>
@@ -132,7 +141,17 @@ type DataContextValue = {
   saveAbonoMonth: (m: AbonoMonth) => Promise<void>
   deleteAbonoMonth: (id: string) => Promise<void>
   registerPayment: (playerId: string, amount: number, month: string, notes?: string) => Promise<void>
+  /** varios pagos de una (p. ej. "pagaron todos"); devuelve los ids para poder deshacer */
+  registerPayments: (
+    items: { playerId: string; amount: number }[],
+    month: string,
+    notes?: string,
+    /** la noche a la que corresponde (p. ej. un invitado que pagó en la cancha) */
+    eventId?: string,
+  ) => Promise<string[]>
   removeLedgerEntry: (id: string) => Promise<void>
+  /** deshacer varios movimientos de una */
+  removeLedgerEntries: (ids: string[]) => Promise<void>
   // nota de la noche (anónima; estadística pura, no toca ranking ni cupos)
   voteSummary: GroupData['voteSummary']
   castNightVote: (eventId: string, targetPlayerId: string, score: number) => Promise<void>
@@ -365,12 +384,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const addPlayer = useCallback(
     async (name: string) => {
       const gid = requireGroup()
+      // "Martín" y "martin" son la misma persona: se reusa (y reactiva) en vez de duplicar
+      const key = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase()
+      const existing = data.players.find((x) => key(x.name) === key(name))
+      if (existing) {
+        if (!existing.active) {
+          const updated = { ...existing, active: true }
+          await store.savePlayer(updated, gid)
+          setData((prev) => ({ ...prev, players: prev.players.map((x) => (x.id === existing.id ? updated : x)) }))
+        }
+        return existing.id
+      }
       const p: Player = { id: newId(), name: name.trim(), active: true, createdAt: new Date().toISOString() }
       await store.savePlayer(p, gid)
       setData((prev) => ({ ...prev, players: [...prev.players, p] }))
+      return p.id
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [group],
+    [group, data.players],
   )
 
   const savePlayerUpdate = useCallback(
@@ -510,6 +541,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (event: PadelEvent, marks: Record<string, NightMark>, opts: NightCloseOptions = {}) => {
       const now = new Date().toISOString()
       const patch: EventPatch = { status: 'jugada' }
+      // una persona la cerró (o la corrigió): deja de ser "se cerró sola"
+      if (event.notes === AUTO_CLOSE_NOTE) patch.notes = null
       if (opts.venue === null) Object.assign(patch, { venue: null, turno: null })
       else if (opts.venue) Object.assign(patch, { venue: opts.venue, turno: opts.aFavor === false ? 'perdido' : 'a_favor' })
       // primero la fecha: si falta el SQL v9, falla antes de tocar inscripciones
@@ -517,7 +550,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
       const eventSignups = data.signups.filter((x) => x.eventId === event.id)
       try {
-        for (const s of resolveNightStatuses(event.id, eventSignups, marks, now)) await persistSignup(s)
+        for (const s of resolveNightStatuses(event.id, eventSignups, marks, now, effectiveDate(event))) await persistSignup(s)
         // "No estaba": esa inscripción no debería existir (neutro, como salir de la espera)
         const removals = removalsFromMarks(eventSignups, marks)
         for (const id of removals) await store.deleteSignup(id)
@@ -544,17 +577,71 @@ export function DataProvider({ children }: { children: ReactNode }) {
   // Qué pasó con la fecha (suspendida / otro día / reactivar una suspendida)
   const resolveNight = useCallback(
     async (event: PadelEvent, outcome: NightOutcome) => {
+      // una persona decidió qué pasó: deja de ser "se cerró sola"
+      const clearAuto: EventPatch = event.notes === AUTO_CLOSE_NOTE ? { notes: null } : {}
       switch (outcome.kind) {
         case 'suspendida':
-          return patchEvent(event.id, { status: 'cancelada', turno: outcome.aFavor ? 'a_favor' : 'perdido' })
+          return patchEvent(event.id, { ...clearAuto, status: 'cancelada', turno: outcome.aFavor ? 'a_favor' : 'perdido' })
         case 'otro_dia':
           return patchEvent(event.id, { playDate: outcome.playDate === event.date ? null : outcome.playDate })
         case 'reactivar':
-          return patchEvent(event.id, { status: 'abierta', turno: null, venue: null })
+          return patchEvent(event.id, { ...clearAuto, status: 'abierta', turno: null, venue: null })
       }
     },
     [patchEvent],
   )
+
+  // Cierre automático (ver lib/night.ts): las noches que nadie cerró se
+  // cierran solas con la lista (o con el partido cargado), una vez por fecha.
+  // Primero la fecha, y SOLO si sigue abierta: si otro dispositivo se adelantó,
+  // no se pisa nada. Si fallan las inscripciones, la fecha vuelve a abrirse
+  // para que el próximo intento parta de cero.
+  const autoCloseTried = useRef(new Set<string>())
+  useEffect(() => {
+    if (!group || loading) return
+    const rankingPoints = Object.fromEntries(data.players.map((p) => [p.id, computed.stats[p.id]?.points ?? 1000]))
+    const plan = autoClosePlan({
+      events: data.events,
+      signups: data.signups,
+      matches: data.matches,
+      abonoMonths: data.abonoMonths,
+      rankingPoints,
+      today: todayAR(),
+    }).filter((p) => !autoCloseTried.current.has(p.event.id))
+    if (plan.length === 0) return
+    for (const p of plan) autoCloseTried.current.add(p.event.id)
+    const signupsNow = data.signups
+    void (async () => {
+      for (const { event, marks } of plan) {
+        try {
+          const closed = await store.closeEventIfOpen(event.id, AUTO_CLOSE_NOTE)
+          if (!closed) {
+            await refresh()
+            return
+          }
+        } catch {
+          return // sin conexión: se intenta en la próxima carga
+        }
+        setData((prev) => ({
+          ...prev,
+          events: prev.events.map((x) => (x.id === event.id ? { ...x, status: 'jugada', notes: AUTO_CLOSE_NOTE } : x)),
+        }))
+        const day = effectiveDate(event)
+        const eventSignups = signupsNow.filter((x) => x.eventId === event.id)
+        try {
+          for (const s of resolveNightStatuses(event.id, eventSignups, marks, `${day}T23:00:00Z`, day)) await persistSignup(s)
+        } catch {
+          try {
+            await patchEvent(event.id, { status: 'abierta', notes: null })
+          } catch {
+            // queda cerrada a medias hasta que alguien la corrija
+          }
+          autoCloseTried.current.delete(event.id)
+          return
+        }
+      }
+    })()
+  }, [group, loading, data, computed, refresh, persistSignup, patchEvent])
 
   const createRecovery = useCallback(
     async (source: PadelEvent, date: string) => {
@@ -607,9 +694,31 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [group],
   )
 
+  const registerPayments = useCallback(
+    async (items: { playerId: string; amount: number }[], month: string, notes?: string, eventId?: string) => {
+      const gid = requireGroup()
+      const now = new Date()
+      const entries = items
+        .filter((x) => x.amount > 0)
+        .map((x) => ({ ...newPayment(x.playerId, x.amount, month, todayAR(now), now.toISOString(), notes), eventId }))
+      if (entries.length === 0) return []
+      // un solo insert: o se guardan todos o ninguno
+      await store.addLedger(entries, gid)
+      setData((prev) => ({ ...prev, ledger: [...prev.ledger, ...entries] }))
+      return entries.map((e) => e.id)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [group],
+  )
+
   const removeLedgerEntry = useCallback(async (id: string) => {
     await store.deleteLedger(id)
     setData((prev) => ({ ...prev, ledger: prev.ledger.filter((l) => l.id !== id) }))
+  }, [])
+
+  const removeLedgerEntries = useCallback(async (ids: string[]) => {
+    for (const id of ids) await store.deleteLedger(id)
+    setData((prev) => ({ ...prev, ledger: prev.ledger.filter((l) => !ids.includes(l.id)) }))
   }, [])
 
   const castNightVote = useCallback(
@@ -662,7 +771,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     saveAbonoMonth,
     deleteAbonoMonth,
     registerPayment,
+    registerPayments,
     removeLedgerEntry,
+    removeLedgerEntries,
     voteSummary: data.voteSummary,
     castNightVote,
     myNightVotes,

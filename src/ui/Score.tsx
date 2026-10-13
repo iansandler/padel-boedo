@@ -113,9 +113,9 @@ export function ScoreInput({ sets, onChange, teamA, teamB }: ScoreInputProps) {
             Set {i + 1}
           </span>
         ))}
-        <div className="scoreboard__team scoreboard__team--win">{teamA}</div>
+        <div className="scoreboard__team score-input__team">{teamA}</div>
         {sets.map((_, i) => cell(i, 'a'))}
-        <div className="scoreboard__team scoreboard__team--win">{teamB}</div>
+        <div className="scoreboard__team score-input__team">{teamB}</div>
         {sets.map((_, i) => cell(i, 'b'))}
       </div>
       <div className="keypad" role="group" aria-label="Games">
@@ -124,8 +124,13 @@ export function ScoreInput({ sets, onChange, teamA, teamB }: ScoreInputProps) {
             {k}
           </button>
         ))}
-        <button type="button" className="keypad__key keypad__key--fn" onClick={() => setLong(!long)}>
-          {long ? '0–7' : 'Más'}
+        <button
+          type="button"
+          className="keypad__key keypad__key--fn"
+          aria-label={long ? 'Números del 0 al 7' : 'Números del 8 al 15'}
+          onClick={() => setLong(!long)}
+        >
+          {long ? '0–7' : '8+'}
         </button>
         <button
           type="button"
@@ -135,10 +140,10 @@ export function ScoreInput({ sets, onChange, teamA, teamB }: ScoreInputProps) {
             setCursor(sets.length * 2)
           }}
           disabled={sets.length >= 5}
+          style={{ gridColumn: 'span 2' }}
         >
           + Set
         </button>
-        <span />
         <button type="button" className="keypad__key keypad__key--fn" aria-label="Borrar" onClick={backspace}>
           <Delete size={22} aria-hidden />
         </button>

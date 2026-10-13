@@ -1,5 +1,5 @@
 import { addDays, atNoon, dayDiff, isoDateAR, isoOf } from './dates'
-import { effectiveDate, monthOf, type PadelEvent, type Pair, type Signup } from './types'
+import { effectiveDate, monthOf, type AbonoMonth, type PadelEvent, type Pair, type Signup } from './types'
 
 // ============================================================
 // Prioridad de los lugares del jueves.
@@ -165,6 +165,21 @@ export function availabilityOf(
   return a
 }
 
+/**
+ * Abonados de un mes. Si el mes todavía no se configuró (o no tiene abonados),
+ * valen los del último mes configurado: que el lunes los abonados queden
+ * primero no puede depender de que alguien se acuerde de configurar el mes.
+ * (Las parejas fijas NO se heredan.)
+ */
+export function membersFor(month: string, abonoMonths: AbonoMonth[]): string[] {
+  const own = abonoMonths.find((m) => m.month === month)
+  if (own && own.memberIds.length > 0) return own.memberIds
+  const prev = abonoMonths
+    .filter((m) => m.month < month && m.memberIds.length > 0)
+    .sort((a, b) => b.month.localeCompare(a.month))[0]
+  return prev?.memberIds ?? []
+}
+
 export function computePriorities(input: PriorityInput): Record<string, PriorityScore> {
   const { target, candidateIds, targetSignups, history, abonoMemberIds, rankingPoints } = input
   const nights = windowNights(target, history)
@@ -182,7 +197,7 @@ export function computePriorities(input: PriorityInput): Record<string, Priority
     if (tierAbonado === 1) breakdown.push({ label: 'Invitado', detail: 'entra después de los abonados' })
     breakdown.push({ label: `Se anotó el ${dayTierLabel(dayTier)}`, detail: 'antes gana' })
     breakdown.push({
-      label: `Puntaje ${av.score}`,
+      label: `Prioridad ${av.score}`,
       detail: `jugó ${av.played} · afuera ${av.out} (últimas ${AVAILABILITY.ventana} fechas)`,
     })
     if (av.penalty > 0) breakdown.push({ label: `Penalización −${av.penalty}`, detail: 'por bajarse tarde o faltar' })

@@ -34,11 +34,6 @@ export function activeByName(players: Player[]): Player[] {
   return players.filter((p) => p.active).sort(byName)
 }
 
-/** % de partidos ganados, redondeado */
-export function winPct(st: Pick<PlayerStats, 'wins' | 'matches'>): number {
-  return st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : 0
-}
-
 export function nameMap(players: Player[]): Record<string, string> {
   return Object.fromEntries(players.map((p) => [p.id, p.name]))
 }
