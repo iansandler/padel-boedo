@@ -1,15 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useData } from '../context/DataContext'
+import { todayAR as today } from '../lib/dates'
 import { computeAll } from '../lib/ratings'
 import { matchWinner, newId, type Match, type SetScore } from '../lib/types'
 
 type Slot = 'a1' | 'a2' | 'b1' | 'b2'
 
-function today(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
+// Set en edición: vacío hasta que se escribe (nada de "0" de arranque, que
+// dejaba "06" al tipear).
+type SetDraft = { a: number | null; b: number | null }
+const emptySets = (): SetDraft[] => [
+  { a: null, b: null },
+  { a: null, b: null },
+]
+const isComplete = (s: SetDraft): s is SetScore => s.a !== null && s.b !== null
 
 export function CargarSection() {
   const { players, matches, saveMatch, events, signups } = useData()
@@ -37,7 +42,8 @@ export function CargarSection() {
     b1: editing?.teamB[0] ?? prefill?.ids[2] ?? '',
     b2: editing?.teamB[1] ?? prefill?.ids[3] ?? '',
   })
-  const [sets, setSets] = useState<SetScore[]>(editing?.sets ?? [{ a: 0, b: 0 }])
+  const [sets, setSets] = useState<SetDraft[]>(editing?.sets ?? emptySets())
+  const scoreRefs = useRef<(HTMLInputElement | null)[]>([])
   const [notes, setNotes] = useState(editing?.notes ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,23 +53,42 @@ export function CargarSection() {
   const chosen = Object.values(slots).filter(Boolean)
 
   const setSlot = (slot: Slot, id: string) => setSlots((prev) => ({ ...prev, [slot]: id }))
-  const setScore = (i: number, side: 'a' | 'b', v: string) => {
-    const n = Math.max(0, Math.min(20, Number(v) || 0))
-    setSets((prev) => prev.map((s, j) => (j === i ? { ...s, [side]: n } : s)))
+  const setScore = (i: number, side: 'a' | 'b', raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 2)
+    const value = digits === '' ? null : Number(digits)
+    setSets((prev) => {
+      const next: SetDraft[] = prev.map((s, j) => (j === i ? { ...s, [side]: value } : s))
+      // 1-1 en sets → aparece el tercero solo
+      if (next.length === 2 && next.filter(isComplete).length === 2) {
+        const w = next.map((s) => (s.a! > s.b! ? 'A' : s.b! > s.a! ? 'B' : '='))
+        if (w[0] !== '=' && w[1] !== '=' && w[0] !== w[1]) next.push({ a: null, b: null })
+      }
+      return next
+    })
+    // un dígito alcanza para un set de pádel: salta al próximo casillero
+    // (salvo "1", que puede ser 10, 11…)
+    // (después del render: el casillero siguiente puede ser del 3er set recién creado)
+    if (digits.length === 2 || (digits.length === 1 && digits !== '1')) {
+      const next = i * 2 + (side === 'a' ? 1 : 2)
+      setTimeout(() => scoreRefs.current[next]?.focus(), 0)
+    }
   }
+
+  const completeSets = sets.filter(isComplete)
 
   const validation = useMemo(() => {
     if (chosen.length < 4) return 'Elegí los 4 jugadores.'
     if (new Set(chosen).size !== 4) return 'Hay un jugador repetido.'
-    if (sets.length === 0) return 'Cargá al menos un set.'
-    if (sets.every((s) => s.a === 0 && s.b === 0)) return 'Cargá el resultado de los sets.'
+    const partial = sets.findIndex((s) => (s.a === null) !== (s.b === null))
+    if (partial >= 0) return `Completá el set ${partial + 1}.`
+    if (completeSets.length === 0) return 'Falta el resultado.'
     return null
-  }, [chosen, sets])
+  }, [chosen, sets, completeSets.length])
 
   const warning = useMemo(() => {
-    const weird = sets.some((s) => Math.max(s.a, s.b) > 7 || (s.a === s.b && s.a > 0))
-    return weird ? 'Hay sets con scores poco comunes (¿set largo o sin terminar?). Se cargan igual.' : null
-  }, [sets])
+    const weird = completeSets.some((s) => Math.max(s.a, s.b) > 7 || (s.a === s.b && s.a > 0))
+    return weird ? '¿Set largo o sin terminar? Revisalo; se carga igual.' : null
+  }, [completeSets])
 
   const save = async () => {
     if (validation) return
@@ -75,7 +100,7 @@ export function CargarSection() {
         date,
         teamA: [slots.a1, slots.a2],
         teamB: [slots.b1, slots.b2],
-        sets: sets.filter((s) => !(s.a === 0 && s.b === 0)),
+        sets: completeSets.filter((s) => !(s.a === 0 && s.b === 0)),
         notes: notes.trim() || undefined,
         createdAt: editing?.createdAt ?? new Date().toISOString(),
       }
@@ -133,7 +158,7 @@ export function CargarSection() {
               setDeltas(null)
               if (editing) navigate('/partidos')
               setSlots({ a1: '', a2: '', b1: '', b2: '' })
-              setSets([{ a: 0, b: 0 }])
+              setSets(emptySets())
               setNotes('')
             }}
           >
@@ -199,24 +224,34 @@ export function CargarSection() {
             <div className="set-row" key={i}>
               <span className="tiny">Set {i + 1}</span>
               <input
-                type="number"
+                ref={(el) => {
+                  scoreRefs.current[i * 2] = el
+                }}
+                type="text"
                 inputMode="numeric"
-                min={0}
-                max={20}
-                value={s.a}
+                pattern="[0-9]*"
+                maxLength={2}
+                placeholder="–"
+                value={s.a ?? ''}
                 aria-label={`Games pareja A set ${i + 1}`}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) => setScore(i, 'a', e.target.value)}
               />
               <span className="tiny" style={{ textAlign: 'center' }}>
                 –
               </span>
               <input
-                type="number"
+                ref={(el) => {
+                  scoreRefs.current[i * 2 + 1] = el
+                }}
+                type="text"
                 inputMode="numeric"
-                min={0}
-                max={20}
-                value={s.b}
+                pattern="[0-9]*"
+                maxLength={2}
+                placeholder="–"
+                value={s.b ?? ''}
                 aria-label={`Games pareja B set ${i + 1}`}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) => setScore(i, 'b', e.target.value)}
               />
               <button
@@ -229,13 +264,18 @@ export function CargarSection() {
               </button>
             </div>
           ))}
-          <button className="small" onClick={() => setSets((prev) => [...prev, { a: 0, b: 0 }])}>
-            + Agregar set
+          <button className="small" onClick={() => setSets((prev) => [...prev, { a: null, b: null }])}>
+            + Set
           </button>
 
-          {sets.length > 0 && !validation && (
+          {completeSets.length > 0 && !validation && (
             <p className="muted" style={{ marginTop: 10 }}>
-              Resultado: {matchWinner(sets) === 'A' ? 'gana Pareja A' : matchWinner(sets) === 'B' ? 'gana Pareja B' : 'empate en sets'}
+              Resultado:{' '}
+              {matchWinner(completeSets) === 'A'
+                ? 'gana Pareja A'
+                : matchWinner(completeSets) === 'B'
+                  ? 'gana Pareja B'
+                  : 'empate en sets'}
             </p>
           )}
 

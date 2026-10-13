@@ -80,6 +80,10 @@ function toGroupInfo(g: GroupRow, role: 'admin' | 'member'): GroupInfo {
 export class SupabaseStore implements Store {
   readonly mode = 'supabase' as const
   private client: SupabaseClient
+  // schema-v9 aplicado (columnas nuevas en events). Se detecta al cargar:
+  // sin v9 nunca se mandan columnas nuevas y 'cedio' se guarda como una baja
+  // sin hora (que no penaliza) y se lee de vuelta como 'cedio'.
+  private hasV9 = false
 
   constructor(client: SupabaseClient) {
     this.client = client
@@ -149,6 +153,7 @@ export class SupabaseStore implements Store {
     for (const r of [players, matches, events, signups, months, ledger]) {
       if (r.error) throw new Error(r.error.message)
     }
+    this.hasV9 = ((events.data ?? []) as Record<string, unknown>[]).some((r) => 'turno' in r)
     // los votos son opcionales: si el RPC aún no existe, la app sigue andando
     const voteRows = votes.error
       ? []
@@ -188,7 +193,8 @@ export class SupabaseStore implements Store {
         id: r.id,
         eventId: r.event_id,
         playerId: r.player_id,
-        status: r.status,
+        // pre-v9: 'cedio' viaja como baja sin hora (una baja real siempre tiene hora)
+        status: r.status === 'baja' && !r.cancelled_at ? 'cedio' : r.status,
         createdAt: r.created_at,
         cancelledAt: r.cancelled_at ?? undefined,
       })),
@@ -289,14 +295,15 @@ export class SupabaseStore implements Store {
   }
 
   async saveSignup(s: Signup, groupId: string) {
+    const legacyCedio = s.status === 'cedio' && !this.hasV9
     const { error } = await this.client.from('signups').upsert({
       id: s.id,
       event_id: s.eventId,
       group_id: groupId,
       player_id: s.playerId,
-      status: s.status,
+      status: legacyCedio ? 'baja' : s.status,
       created_at: s.createdAt,
-      cancelled_at: s.cancelledAt ?? null,
+      cancelled_at: legacyCedio ? null : (s.cancelledAt ?? null),
     })
     if (error) throw new Error(error.message)
   }

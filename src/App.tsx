@@ -16,6 +16,7 @@ import { PrioridadPage } from './pages/PrioridadPage'
 import { PrivacidadPage } from './pages/PrivacidadPage'
 import { PuntosPage } from './pages/PuntosPage'
 import { RankingPage } from './pages/RankingPage'
+import { ToastProvider } from './ui/Toast'
 
 // Páginas visibles sin estar registrado
 const PUBLIC_PATHS = ['/privacidad', '/puntos', '/prioridad']
@@ -109,9 +110,11 @@ export default function App() {
   return (
     <AuthProvider>
       <DataProvider>
-        <BrowserRouter>
-          <Shell />
-        </BrowserRouter>
+        <ToastProvider>
+          <BrowserRouter>
+            <Shell />
+          </BrowserRouter>
+        </ToastProvider>
       </DataProvider>
     </AuthProvider>
   )

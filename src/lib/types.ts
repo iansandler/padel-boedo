@@ -111,7 +111,9 @@ export type PadelEvent = {
   createdAt: string
 }
 
-export type SignupStatus = 'anotado' | 'baja' | 'no_show' | 'jugo'
+// cedio = estaba adentro y le dejó el lugar al primero en espera (cuenta como
+// quedar afuera, sin penalización)
+export type SignupStatus = 'anotado' | 'baja' | 'no_show' | 'jugo' | 'cedio'
 
 export type Signup = {
   id: string

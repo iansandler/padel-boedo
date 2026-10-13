@@ -457,6 +457,10 @@ label.field > span {
   bottom: calc(92px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 700;
@@ -464,6 +468,26 @@ label.field > span {
   border-radius: 999px;
   z-index: 30;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+
+.toast-error {
+  background: var(--red);
+  color: #2a0b0b;
+}
+
+.toast-info {
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.toast-action {
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-decoration: underline;
+  padding: 0;
+  font-weight: 800;
 }
 
 a {

@@ -1,19 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../context/DataContext'
+import { monthAR as currentMonth, shiftMonth, todayAR } from '../lib/dates'
 import { abonoNightsInMonth, aporteSugerido, balances, poolStatus, round2 } from '../lib/money'
 import { newId } from '../lib/types'
 
-function currentMonth(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split('-').map(Number)
-  const total = y * 12 + (m - 1) + delta
-  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
-}
 
 function fmtMonth(month: string): string {
   const s = new Date(month + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })
@@ -33,7 +24,7 @@ export function PlataPage() {
   // está armando (y pagando) el mes que viene. Los anteriores quedan como
   // historia, navegables con las flechas.
   const [month, setMonth] = useState(() => {
-    const hoy = new Date().toISOString().slice(0, 10)
+    const hoy = todayAR()
     const next = events
       .filter((e) => e.kind === 'abono' && e.status !== 'cancelada' && e.date >= hoy)
       .sort((a, b) => a.date.localeCompare(b.date))[0]

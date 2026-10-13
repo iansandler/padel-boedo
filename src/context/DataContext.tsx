@@ -9,7 +9,9 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { addDays, atNoon, todayAR } from '../lib/dates'
 import { buildConsumos, newPayment, nightCost } from '../lib/money'
+import { playedFromMarks, resolveNightStatuses, type NightMark } from '../lib/night'
 import { computeAll } from '../lib/ratings'
 import {
   monthOf,
@@ -33,21 +35,22 @@ function emptyData(): GroupData {
   return { players: [], matches: [], events: [], signups: [], abonoMonths: [], ledger: [], voteSummary: [] }
 }
 
-function isoDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-// Próximas N fechas del weekday configurado (incluye hoy si coincide)
-export function upcomingDates(weekday: number, count: number, from = new Date()): string[] {
+// Próximas N fechas del weekday configurado (incluye hoy si coincide).
+// "Hoy" en hora argentina, no la del dispositivo.
+export function upcomingDates(weekday: number, count: number, from: string = todayAR()): string[] {
   const out: string[] = []
-  const d = new Date(from)
-  d.setHours(12, 0, 0, 0)
+  let date = from
   while (out.length < count) {
-    if (d.getDay() === weekday) out.push(isoDate(d))
-    d.setDate(d.getDate() + 1)
+    if (atNoon(date).getDay() === weekday) out.push(date)
+    date = addDays(date, 1)
   }
   return out
 }
+
+// Refresco silencioso: al volver a la app, al recuperar foco/conexión y cada
+// minuto mientras está a la vista. Sin esto la PWA mostraba cupos de días atrás.
+const REFRESH_MIN_GAP_MS = 20_000
+const REFRESH_POLL_MS = 60_000
 
 type DataContextValue = {
   group: GroupInfo | null
@@ -82,7 +85,10 @@ type DataContextValue = {
   saveEvent: (e: PadelEvent) => Promise<void>
   signUp: (eventId: string, playerId: string) => Promise<void>
   signDown: (eventId: string, playerId: string) => Promise<void>
-  finalizeNight: (event: PadelEvent, playedIds: string[], noShowIds: string[]) => Promise<void>
+  /** cerrar o corregir la noche con lo que cada uno marcó (nunca recalcula el cupo) */
+  finalizeNight: (event: PadelEvent, marks: Record<string, NightMark>) => Promise<void>
+  /** relee todo del servidor sin pantalla de carga */
+  refresh: () => Promise<void>
   // plata
   saveAbonoMonth: (m: AbonoMonth) => Promise<void>
   deleteAbonoMonth: (id: string) => Promise<void>
@@ -178,6 +184,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [group])
+
+  // ---------- refresco ----------
+  const lastSync = useRef(0)
+  const refreshing = useRef(false)
+  const refresh = useCallback(async () => {
+    if (!group || refreshing.current) return
+    refreshing.current = true
+    try {
+      const d = await store.load(group.id)
+      lastSync.current = Date.now()
+      setData(d)
+      setError(null)
+    } catch {
+      // sin conexión: se mantiene lo último que se vio
+    } finally {
+      refreshing.current = false
+    }
+  }, [group])
+
+  useEffect(() => {
+    if (!group) return
+    lastSync.current = Date.now()
+    const maybeRefresh = () => {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastSync.current < REFRESH_MIN_GAP_MS) return
+      void refresh()
+    }
+    document.addEventListener('visibilitychange', maybeRefresh)
+    window.addEventListener('focus', maybeRefresh)
+    window.addEventListener('online', maybeRefresh)
+    const poll = setInterval(maybeRefresh, REFRESH_POLL_MS)
+    return () => {
+      document.removeEventListener('visibilitychange', maybeRefresh)
+      window.removeEventListener('focus', maybeRefresh)
+      window.removeEventListener('online', maybeRefresh)
+      clearInterval(poll)
+    }
+  }, [group, refresh])
 
   const computed: ComputedState = useMemo(
     () => computeAll(data.players, data.matches),
@@ -350,7 +394,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         // re-anotarse tras una baja: conserva el timestamp original (no se
         // mejora el escalón del día bajándose y volviéndose a anotar)
         await persistSignup({ ...existing, status: 'anotado', cancelledAt: undefined })
-      } else {
+        return
+      }
+      try {
         await persistSignup({
           id: newId(),
           eventId,
@@ -358,9 +404,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
           status: 'anotado',
           createdAt: new Date().toISOString(),
         })
+      } catch (e) {
+        // ya existía una inscripción (otro dispositivo o datos viejos): releer
+        if (e instanceof Error && /duplicate key/i.test(e.message)) {
+          await refresh()
+          return
+        }
+        throw e
       }
     },
-    [data.signups, persistSignup],
+    [data.signups, persistSignup, refresh],
   )
 
   const signDown = useCallback(
@@ -372,28 +425,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [data.signups, persistSignup],
   )
 
-  // Cerrar la noche: quién jugó / quién faltó + cargos (la plata sigue al juego)
+  // Cerrar (o corregir) la noche: lo que marcó cada uno + cargos (la plata
+  // sigue al juego). Parte SIEMPRE de las marcas explícitas, nunca del cupo
+  // recalculado (ver lib/night.ts).
   const finalizeNight = useCallback(
-    async (event: PadelEvent, playedIds: string[], noShowIds: string[]) => {
+    async (event: PadelEvent, marks: Record<string, NightMark>) => {
       const gid = requireGroup()
       const now = new Date().toISOString()
-
-      for (const s of data.signups.filter((x) => x.eventId === event.id)) {
-        let status = s.status
-        if (playedIds.includes(s.playerId)) status = 'jugo'
-        else if (noShowIds.includes(s.playerId)) status = 'no_show'
-        else if (s.status === 'jugo' || s.status === 'no_show') status = 'anotado'
-        if (status !== s.status) await persistSignup({ ...s, status })
-      }
-      for (const pid of playedIds) {
-        if (!data.signups.some((s) => s.eventId === event.id && s.playerId === pid)) {
-          await persistSignup({ id: newId(), eventId: event.id, playerId: pid, status: 'jugo', createdAt: now })
-        }
-      }
+      const eventSignups = data.signups.filter((x) => x.eventId === event.id)
+      const changes = resolveNightStatuses(event.id, eventSignups, marks, now)
+      for (const s of changes) await persistSignup(s)
 
       const updated: PadelEvent = { ...event, status: 'jugada' }
       await store.saveEvent(updated, gid)
 
+      const playedIds = playedFromMarks(marks)
       await store.deleteLedgerByEvent(event.id)
       const abonoMonth = data.abonoMonths.find((m) => m.month === monthOf(event.date))
       const cost = nightCost(updated, abonoMonth, data.events)
@@ -436,7 +482,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (playerId: string, amount: number, month: string, notes?: string) => {
       const gid = requireGroup()
       const now = new Date()
-      const entry = newPayment(playerId, amount, month, isoDate(now), now.toISOString(), notes)
+      const entry = newPayment(playerId, amount, month, todayAR(now), now.toISOString(), notes)
       await store.addLedger([entry], gid)
       setData((prev) => ({ ...prev, ledger: [...prev.ledger, entry] }))
     },
@@ -484,6 +530,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     signUp,
     signDown,
     finalizeNight,
+    refresh,
     saveAbonoMonth,
     deleteAbonoMonth,
     registerPayment,

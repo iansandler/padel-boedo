@@ -2,30 +2,37 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { MatchOptionCard } from '../components/MatchOptionCard'
 import { useData } from '../context/DataContext'
+import { addDays, todayAR } from '../lib/dates'
 import { suggestFor4 } from '../lib/matchmaker'
+import { defaultMarks, MARK_LABEL, playedFromMarks, type NightMark } from '../lib/night'
 import { computeLineup, dayTierLabel, mondayOf, type PriorityScore } from '../lib/priority'
 import { winProbability } from '../lib/ratings'
 import { monthOf, type PadelEvent, type Pair } from '../lib/types'
+import { useAction } from '../lib/useAction'
 
 function fmtFecha(d: string): string {
   return new Date(d + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' })
 }
 
-function todayIso(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 export function FechasPage() {
-  const { events, group } = useData()
+  const { events, signups, group } = useData()
   const [showPast, setShowPast] = useState(false)
 
-  const hoy = todayIso()
-  const upcoming = events
-    .filter((e) => e.kind === 'abono' && e.date >= hoy && e.status !== 'cancelada' && e.status !== 'jugada')
+  const hoy = todayAR()
+  const abono = events.filter((e) => e.kind === 'abono')
+  const isOpen = (e: PadelEvent) => e.status !== 'cancelada' && e.status !== 'jugada'
+  // una noche ya pasada sin cerrar (con anotados) queda ARRIBA hasta resolverse
+  const pending = abono
+    .filter((e) => isOpen(e) && e.date < hoy && signups.some((s) => s.eventId === e.id && s.status === 'anotado'))
     .sort((a, b) => a.date.localeCompare(b.date))
-  const past = events
-    .filter((e) => e.kind === 'abono' && (e.date < hoy || e.status === 'jugada' || e.status === 'cancelada'))
+  // la última noche jugada/cancelada sigue a la vista una semana (resultado, notas)
+  const recent = abono
+    .filter((e) => !isOpen(e) && e.date >= addDays(hoy, -6) && e.date <= hoy)
+    .sort((a, b) => b.date.localeCompare(a.date))
+  const upcoming = abono.filter((e) => isOpen(e) && e.date >= hoy).sort((a, b) => a.date.localeCompare(b.date))
+  const shown = new Set([...pending, ...recent, ...upcoming].map((e) => e.id))
+  const past = abono
+    .filter((e) => !shown.has(e.id) && e.date < hoy)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 8)
 
@@ -46,6 +53,12 @@ export function FechasPage() {
         </div>
       )}
 
+      {pending.map((e) => (
+        <EventCard key={e.id} event={e} />
+      ))}
+      {recent.map((e) => (
+        <EventCard key={e.id} event={e} past />
+      ))}
       {upcoming.map((e) => (
         <EventCard key={e.id} event={e} />
       ))}
@@ -76,7 +89,9 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
   const [myVotes, setMyVotes] = useState<Record<string, number>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
   const [finalizing, setFinalizing] = useState(false)
-  const [played, setPlayed] = useState<string[]>([])
+  const [marks, setMarks] = useState<Record<string, NightMark>>({})
+  const [showAdd, setShowAdd] = useState(false)
+  const { run, busy } = useAction()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [choosingPairs, setChoosingPairs] = useState(false)
 
@@ -90,7 +105,10 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
 
   // regla del lunes: la inscripción abre el lunes de la semana del evento
   const monday = mondayOf(event.date)
-  const inscripcionAbierta = todayIso() >= monday
+  const hoy = todayAR()
+  const inscripcionAbierta = hoy >= monday
+  // cerrar la noche recién desde el día del partido (hora argentina)
+  const puedeCerrar = event.date <= hoy
 
   const rankingPoints = useMemo(
     () => Object.fromEntries(players.map((p) => [p.id, computed.stats[p.id]?.points ?? 1000])),
@@ -116,19 +134,29 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
   const jugaron = eventSignups.filter((s) => s.status === 'jugo').map((s) => s.playerId)
   const meAnote = myPlayerId !== null && anotadoIds.includes(myPlayerId)
 
+  // Cerrar o corregir: arranca de lo guardado (corrección) o del cupo (primer
+  // cierre), y cada uno queda marcado explícitamente. Nunca recalcula el cupo
+  // sobre una noche jugada (ese era el bug que marcaba "faltó" a la espera).
   const startFinalize = () => {
-    setPlayed(event.status === 'jugada' ? jugaron : lineup.cupo)
+    setMarks(defaultMarks(event, eventSignups, lineup.cupo))
+    setShowAdd(false)
     setFinalizing(true)
   }
 
-  const confirmFinalize = async () => {
-    const noShows = lineup.cupo.filter((id) => !played.includes(id))
-    await data.finalizeNight(event, played, noShows)
-    setFinalizing(false)
-  }
+  const confirmFinalize = () =>
+    run(async () => {
+      await data.finalizeNight(event, marks)
+      setFinalizing(false)
+    }, 'Listo, noche guardada')
 
-  const togglePlayed = (id: string) =>
-    setPlayed((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  const setMark = (id: string, mark: NightMark | null) =>
+    setMarks((prev) => {
+      const next = { ...prev }
+      if (mark === null) delete next[id]
+      else next[id] = mark
+      return next
+    })
+  const playedCount = playedFromMarks(marks).length
 
   // pronóstico de las parejas fijadas
   const pronostico = useMemo(() => {
@@ -159,7 +187,12 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
               {s && s.cancelPenalty > 0 ? ' · ⚠️' : ''} {expanded === pid ? '▾' : '▸'}
             </button>
             {event.status === 'abierta' && pid === myPlayerId && (
-              <button className="small ghost" aria-label="Bajarme" onClick={() => data.signDown(event.id, pid)}>
+              <button
+                className="small ghost"
+                aria-label="Bajarme"
+                disabled={busy}
+                onClick={() => run(() => data.signDown(event.id, pid), 'Te bajaste')}
+              >
                 ✕
               </button>
             )}
@@ -210,14 +243,23 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
           ) : (
             <>
               {/* me anoto / me bajo — cada uno se anota a sí mismo, únicamente */}
-              {!past && myPlayerId && (
+              {!past && event.date >= hoy && myPlayerId && (
                 <div style={{ marginTop: 10 }}>
                   {meAnote ? (
-                    <button className="small" onClick={() => data.signDown(event.id, myPlayerId)}>
+                    <button
+                      className="small"
+                      disabled={busy}
+                      onClick={() => run(() => data.signDown(event.id, myPlayerId), 'Te bajaste')}
+                    >
                       Me bajo 👋
                     </button>
                   ) : (
-                    <button className="primary" style={{ width: '100%' }} onClick={() => data.signUp(event.id, myPlayerId)}>
+                    <button
+                      className="primary"
+                      style={{ width: '100%' }}
+                      disabled={busy}
+                      onClick={() => run(() => data.signUp(event.id, myPlayerId), '¡Anotado!')}
+                    >
                       🎾 Me anoto
                     </button>
                   )}
@@ -311,7 +353,7 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
               )}
 
               <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                {anotadoIds.length > 0 && (
+                {anotadoIds.length > 0 && puedeCerrar && !finalizing && (
                   <button className="small primary" onClick={startFinalize}>
                     Cerrar la noche
                   </button>
@@ -371,9 +413,11 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
             >
               ⭐ Notas {votesOpen ? '▾' : '▸'}
             </button>
-            <button className="small ghost" onClick={startFinalize}>
-              Corregir la noche
-            </button>
+            {!finalizing && (
+              <button className="small ghost" onClick={startFinalize}>
+                Corregir la noche
+              </button>
+            )}
           </div>
 
           {/* figura de la noche (promedio anónimo) */}
@@ -428,28 +472,67 @@ function EventCard({ event, past }: { event: PadelEvent; past?: boolean }) {
 
       {finalizing && (
         <div style={{ marginTop: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-          <div className="tiny" style={{ marginBottom: 5 }}>
-            ¿Quiénes jugaron finalmente? (los del cupo que no jugaron quedan como "no se presentó")
+          <div className="tiny" style={{ marginBottom: 6 }}>
+            ¿Cómo le fue a cada uno esta noche?
           </div>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-            {activePlayers.map((p) => (
-              <button
-                key={p.id}
-                className={`small${played.includes(p.id) ? ' primary' : ''}`}
-                onClick={() => togglePlayed(p.id)}
-              >
-                {p.name}
+          {Object.keys(marks)
+            .sort((a, b) => (names[a] ?? '').localeCompare(names[b] ?? ''))
+            .map((pid) => {
+              const options: NightMark[] =
+                marks[pid] === 'baja' ? ['jugo', 'afuera', 'cedio', 'no_show', 'baja'] : ['jugo', 'afuera', 'cedio', 'no_show']
+              return (
+                <div key={pid} style={{ padding: '6px 0' }}>
+                  <div style={{ fontWeight: 650, marginBottom: 4 }}>{names[pid] ?? '?'}</div>
+                  <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+                    {options.map((m) => (
+                      <button
+                        key={m}
+                        className={`small${marks[pid] === m ? ' primary' : ''}`}
+                        aria-pressed={marks[pid] === m}
+                        onClick={() => setMark(pid, m)}
+                      >
+                        {MARK_LABEL[m]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          {(() => {
+            const others = activePlayers.filter((p) => !(p.id in marks))
+            if (others.length === 0) return null
+            return showAdd ? (
+              <div style={{ marginTop: 6 }}>
+                <div className="tiny" style={{ marginBottom: 4 }}>
+                  ¿Jugó alguien que no estaba anotado?
+                </div>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  {others.map((p) => (
+                    <button key={p.id} className="small" onClick={() => setMark(p.id, 'jugo')}>
+                      + {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <button className="small ghost" style={{ marginTop: 6 }} onClick={() => setShowAdd(true)}>
+                + Jugó otro
               </button>
-            ))}
-          </div>
+            )
+          })()}
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
-            <button className="small primary" disabled={played.length === 0} onClick={confirmFinalize}>
-              Confirmar ({played.length} jugaron)
+            <button className="small primary" disabled={playedCount === 0 || busy} onClick={confirmFinalize}>
+              {busy ? 'Guardando…' : `Guardar (${playedCount} jugaron)`}
             </button>
             <button className="small ghost" onClick={() => setFinalizing(false)}>
-              Cancelar
+              Volver
             </button>
           </div>
+          {playedCount > 0 && playedCount !== event.cupos && (
+            <p className="tiny" style={{ marginBottom: 0 }}>
+              Ojo: marcaste {playedCount} y la cancha es de {event.cupos}.
+            </p>
+          )}
         </div>
       )}
     </div>
