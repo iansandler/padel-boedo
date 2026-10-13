@@ -37,7 +37,9 @@ describe('analyzeMatches', () => {
     expect(a.byMatch[m.id].favoriteWon).toBeNull()
     expect(a.favorite).toEqual({ won: 0, decided: 0 })
     expect(isEven(0.504)).toBe(true)
-    expect(isEven(0.506)).toBe(false)
+    expect(isEven(0.54)).toBe(true)
+    expect(isEven(0.56)).toBe(false)
+    expect(isEven(0.44)).toBe(false)
   })
 
   it('usa el rating de ANTES del partido (el que la app mostraba esa noche)', () => {
@@ -112,19 +114,19 @@ describe('analyzeMatches', () => {
     expect(pairKey(...a.classic!.b)).toBe(pairKey('lucas', 'nico'))
   })
 
-  it('perder siendo favorito sin llegar a sorpresa (45%) no es la "Mayor sorpresa"', () => {
-    const tight: SetScore[] = [
+  it('perder siendo favorito sin llegar a sorpresa (~44%) no es la "Mayor sorpresa"', () => {
+    const close: SetScore[] = [
       { a: 6, b: 4 },
-      { a: 4, b: 6 },
-      { a: 7, b: 6 },
+      { a: 6, b: 4 },
     ]
     const ms = [
-      mk('2026-09-03', ['ian', 'gabi'], ['lucas', 'nico'], tight),
+      mk('2026-09-03', ['ian', 'pela'], ['lucas', 'nico'], close),
       mk('2026-09-10', ['ian', 'pela'], ['lucas', 'edu'], WIN_B),
     ]
     const a = analyzeMatches(players, ms)
     const m = a.byMatch[ms[1].id]
     expect(m.pWinner).toBeGreaterThanOrEqual(0.4)
+    expect(m.pWinner).toBeLessThan(0.45) // fuera de la franja pareja: había favorito
     expect(m.favoriteWon).toBe(false)
     expect(m.upset).toBe(false)
     expect(a.biggestUpset).toBeNull() // la tarjeta y la fila del partido dicen lo mismo

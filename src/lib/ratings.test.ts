@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { simulateGroupDetailed } from './forecast.sim'
 import { suggestFor4, suggestFor8 } from './matchmaker'
-import { computeAll, displayPoints, DEFAULT_MU, DEFAULT_SIGMA } from './ratings'
-import type { Match, Player, SetScore } from './types'
+import { computeAll, displayPoints, DEFAULT_MU, DEFAULT_SIGMA, rawWinProbability, winProbability } from './ratings'
+import { pairKey, type Match, type Player, type Rating, type SetScore } from './types'
 
 // RNG determinístico para que las simulaciones sean reproducibles
 function mulberry32(seed: number) {
@@ -12,6 +13,16 @@ function mulberry32(seed: number) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
+}
+
+/** huella corta de un texto (FNV-1a, 32 bits), para comparar salidas enteras */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(16).padStart(8, '0')
 }
 
 function mkPlayers(n: number): Player[] {
@@ -189,6 +200,56 @@ describe('motor de rating', () => {
     const r2 = computeAll(players, [m2, m1])
     for (const p of players) expect(r1.stats[p.id].points).toBe(r2.stats[p.id].points)
   })
+
+  it('calibrar el pronóstico no tocó el ranking: puntos, mu y sigma idénticos a antes del cambio', () => {
+    // historia fija de 60 jueves con parejas al azar (no pasa por el armador ni
+    // por el pronóstico). Si cambia el simulador, regenerar los valores de abajo.
+    const { players, matches } = simulateGroupDetailed({ seed: 42, nights: 60, noise: 'medium', randomPairs: 1 })
+    expect(fnv1a(JSON.stringify(matches))).toBe('e47df53c')
+    const { stats } = computeAll(players, matches)
+    // tomados con el código ANTERIOR (winProbability = predictWin crudo de openskill)
+    const before: Record<string, [points: number, matches: number, mu: number, sigma: number]> = {
+      p0: [1278, 33, 21.81684239986164, 3.565264557724678],
+      p1: [1562, 29, 34.68081166464535, 4.072402162394329],
+      p2: [1366, 39, 24.955372347459928, 3.444130187731981],
+      p3: [1334, 35, 23.536495098190112, 3.398382740364396],
+      p4: [1155, 23, 17.873745269651977, 3.896108682568674],
+      p5: [1132, 25, 17.235115322075977, 3.990266047200787],
+      p6: [1351, 32, 25.288470783749393, 3.755346244345997],
+      p7: [1335, 24, 25.994509277977784, 4.195491088738427],
+    }
+    for (const [id, [points, played, mu, sigma]] of Object.entries(before)) {
+      expect(stats[id].points).toBe(points)
+      expect(stats[id].matches).toBe(played)
+      expect(stats[id].rating.mu).toBe(mu)
+      expect(stats[id].rating.sigma).toBe(sigma)
+    }
+    // y la evolución entera (mu, sigma y puntos después de cada partido), idéntica
+    expect(fnv1a(JSON.stringify(Object.values(stats).map((s) => s.history)))).toBe('9fea0937')
+  })
+})
+
+describe('pronóstico', () => {
+  const r = (mu: number, sigma: number): Rating => ({ mu, sigma })
+
+  it('50% entre iguales, simétrico, y sin los 95-99% de la escala cruda', () => {
+    const fresh = r(DEFAULT_MU, DEFAULT_SIGMA)
+    expect(winProbability([fresh, fresh], [fresh, fresh])).toBe(0.5)
+    const strong = [r(32, 2.5), r(30, 2.5)]
+    const weak = [r(20, 2.5), r(18, 2.5)]
+    expect(rawWinProbability(strong, weak)).toBeGreaterThan(0.99)
+    const p = winProbability(strong, weak)
+    expect(p).toBeGreaterThan(0.6)
+    expect(p).toBeLessThan(0.75)
+    expect(p + winProbability(weak, strong)).toBeCloseTo(1, 12)
+  })
+
+  it('con jugadores calibrando (sigma alto), la misma diferencia queda más cerca de 50%', () => {
+    const calibrated = winProbability([r(32, 2.5), r(30, 2.5)], [r(20, 2.5), r(18, 2.5)])
+    const calibrating = winProbability([r(32, 7), r(30, 7)], [r(20, 7), r(18, 7)])
+    expect(calibrating).toBeGreaterThan(0.5)
+    expect(calibrating).toBeLessThan(calibrated)
+  })
 })
 
 describe('matchmaker', () => {
@@ -244,5 +305,22 @@ describe('matchmaker', () => {
       .sort()
       .join('~')
     expect(bestKey).not.toBe('x1|x2~x3|x4')
+  })
+
+  it('muestra el % calibrado pero elige con la escala del ranking (las mismas sugerencias que antes)', () => {
+    const ids = ['a', 'b', 'c', 'd']
+    const ratings = { a: { mu: 30, sigma: 3 }, b: { mu: 28, sigma: 3 }, c: { mu: 22, sigma: 3 }, d: { mu: 20, sigma: 3 } }
+    // a+d vs b+c es 50-50 pero las dos parejas ya jugaron 3 veces; a+c vs b+d
+    // es 68-32 en la escala cruda (~53-47 calibrado). Con la escala cruda la
+    // repetición sigue siendo solo un desempate: gana el 50-50, como siempre.
+    const options = suggestFor4(ids, ratings, { [pairKey('a', 'd')]: 3, [pairKey('b', 'c')]: 3 })
+    const key = (o: (typeof options)[number]) => [pairKey(...o.teamA), pairKey(...o.teamB)].sort().join('~')
+    expect(key(options[0])).toBe('a|d~b|c')
+    const second = options.find((o) => key(o) === 'a|c~b|d')!
+    const ra = second.teamA.map((id) => ratings[id as keyof typeof ratings])
+    const rb = second.teamB.map((id) => ratings[id as keyof typeof ratings])
+    expect(second.pWinA).toBe(winProbability(ra, rb))
+    expect(Math.abs(second.pWinA - 0.5)).toBeLessThan(0.05)
+    expect(second.balance).toBeCloseTo(1 - 2 * Math.abs(rawWinProbability(ra, rb) - 0.5), 12)
   })
 })

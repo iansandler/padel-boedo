@@ -43,9 +43,34 @@ function freshRating(): Rating {
   return { mu: r.mu, sigma: r.sigma }
 }
 
-// Probabilidad de que la pareja A le gane a la pareja B.
-export function winProbability(teamA: Rating[], teamB: Rating[]): number {
+// --- Pronóstico (NO toca el ranking) ------------------------------------------
+// rate() actualiza una vez por SET y con margen, así que los mu se separan
+// rápido: usada tal cual, la diferencia de mu daba 95-99% y "ganaron con 1%"
+// (en la simulación, al favorito se le daba ~77% y ganaba ~54%). Para
+// pronosticar, la diferencia de nivel cuenta un sexto:
+//   P(A) = Φ(FORECAST_SCALE · (Σμ_A − Σμ_B) / √(2β² + Σσ²))
+// Es la misma cuenta de openskill (predictWin) con los mu achicados; σ sigue
+// en la fórmula, así que si alguno está calibrando queda más cerca de 50%.
+// El 1/6 sale de ajustar por log loss con la simulación de src/lib/forecast.sim.ts
+// (benchmarkForecasts: 8 jugadores, 3 niveles de azar, grupos de 20 y de 120
+// jueves); entre 0.13 y 0.2 rinde casi igual. Revisarlo con ~40 partidos reales
+// (evaluateForecast también corre sobre los partidos de la app).
+export const FORECAST_SCALE = 1 / 6
+
+/**
+ * La probabilidad del modelo del ranking tal cual (sobreconfiada): NO se
+ * muestra; el armador la usa para puntuar equilibrio y así sugiere las mismas
+ * parejas que antes de calibrar el pronóstico.
+ */
+export function rawWinProbability(teamA: Rating[], teamB: Rating[]): number {
   const [pA] = predictWin([teamA as OSRating[], teamB as OSRating[]])
+  return pA
+}
+
+// Probabilidad de que la pareja A le gane a la pareja B (la que se muestra).
+export function winProbability(teamA: Rating[], teamB: Rating[]): number {
+  const scaled = (r: Rating): OSRating => ({ mu: FORECAST_SCALE * r.mu, sigma: r.sigma })
+  const [pA] = predictWin([teamA.map(scaled), teamB.map(scaled)])
   return pA
 }
 

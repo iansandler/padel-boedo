@@ -1,5 +1,5 @@
 import { joinNames } from './format'
-import { winProbability } from './ratings'
+import { rawWinProbability, winProbability } from './ratings'
 import { matchupKey, pairKey, type Rating } from './types'
 
 // Recomendador de partidos: dado el conjunto de disponibles, enumera todas
@@ -9,8 +9,8 @@ import { matchupKey, pairKey, type Rating } from './types'
 export type MatchOption = {
   teamA: [string, string]
   teamB: [string, string]
-  pWinA: number // probabilidad de que gane la pareja A
-  balance: number // 1 = perfecto 50/50, 0 = totalmente desparejo
+  pWinA: number // probabilidad de que gane la pareja A (el pronóstico calibrado que se muestra)
+  balance: number // 1 = perfecto 50/50, 0 = totalmente desparejo (en la escala del ranking: solo para puntuar)
   repeats: number // veces que estas parejas ya jugaron juntas (suma de ambas: para puntuar)
   pairRepeatsA: number // veces que la pareja A ya jugó junta
   pairRepeatsB: number // veces que la pareja B ya jugó junta
@@ -34,11 +34,14 @@ function buildOption(
   pairCounts: Record<string, number>,
   matchupCounts: Record<string, number>,
 ): MatchOption {
-  const pWinA = winProbability(
-    teamA.map((id) => ratings[id]),
-    teamB.map((id) => ratings[id]),
-  )
-  const balance = 1 - 2 * Math.abs(pWinA - 0.5)
+  const ra = teamA.map((id) => ratings[id])
+  const rb = teamB.map((id) => ratings[id])
+  const pWinA = winProbability(ra, rb) // el % que se muestra (calibrado)
+  // El equilibrio se puntúa con la escala del ranking, sin achicar: con 4
+  // jugadores fijos ordena igual que el %, y el peso de repetir parejas queda
+  // como estaba (con el % calibrado las diferencias se comprimen ~6 veces y
+  // la variedad pasaría a mandar). Así las sugerencias no cambian.
+  const balance = 1 - 2 * Math.abs(rawWinProbability(ra, rb) - 0.5)
   const pairRepeatsA = pairCounts[pairKey(teamA[0], teamA[1])] ?? 0
   const pairRepeatsB = pairCounts[pairKey(teamB[0], teamB[1])] ?? 0
   const matchRepeats = matchupCounts[matchupKey(teamA, teamB)] ?? 0

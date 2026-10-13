@@ -3,7 +3,8 @@ import { matchWinner, matchupKey, pairKey, type Match, type Pair, type Player, t
 
 // Análisis de los partidos jugados: no hay estadísticas de adentro del
 // partido, pero sí de quiénes jugaron, cómo se armaron las parejas y qué
-// decía el pronóstico ANTES de jugar (el mismo modelo del ranking).
+// decía el pronóstico ANTES de jugar (winProbability: los ratings del
+// ranking de esa noche, con la diferencia de nivel calibrada; ver ratings.ts).
 
 /** debajo de esto, que gane esa pareja es una sorpresa */
 export const UPSET_BELOW = 0.4
@@ -14,7 +15,7 @@ export type MatchInsight = {
   winner: 'A' | 'B' | 'draw'
   /** probabilidad previa de la pareja que ganó (null si fue empate) */
   pWinner: number | null
-  /** null: empate, o un partido 50-50 (ahí no había favorito) */
+  /** null: empate, o un partido parejo (ahí no había favorito) */
   favoriteWon: boolean | null
   upset: boolean
 }
@@ -35,7 +36,7 @@ export type Upset = { matchId: string; date: string; winners: Pair; losers: Pair
 
 export type Analysis = {
   byMatch: Record<string, MatchInsight>
-  /** el favorito ganó `won` de `decided` (sin empates ni partidos 50-50) */
+  /** el favorito ganó `won` de `decided` (sin empates ni partidos parejos) */
   favorite: { won: number; decided: number }
   /** hasta 3 parejas de dos activos con 2+ partidos juntos y más ganados que perdidos */
   bestPairs: PairRecord[]
@@ -51,9 +52,13 @@ export const MIN_TOGETHER = 2
 const byPlayed = (a: Match, b: Match) =>
   a.date !== b.date ? a.date.localeCompare(b.date) : a.createdAt.localeCompare(b.createdAt)
 
-/** el pronóstico que se redondea a 50% no tiene favorito ("Pronóstico 50%" + "ganó el favorito" se leería raro) */
+/** con el pronóstico calibrado casi todos los partidos andan entre 45 y 55%:
+ *  ahí no hay favorito (decir "ganó el favorito" con 51% sería contar monedas) */
+export const EVEN_WITHIN = 0.05
+
+/** partido parejo: nadie llega a 55% */
 export function isEven(p: number): boolean {
-  return Math.round(p * 100) === 50
+  return Math.abs(p - 0.5) < EVEN_WITHIN
 }
 
 /** % de partidos ganados (un empate no es ganado) */

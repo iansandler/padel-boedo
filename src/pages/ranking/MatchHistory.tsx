@@ -20,7 +20,7 @@ import { useDeleteMatch } from './useDeleteMatch'
 function forecastLine(i: MatchInsight | undefined): string | null {
   if (!i || i.pWinner === null) return null
   const pct = Math.round(i.pWinner * 100)
-  if (i.favoriteWon === null) return 'Pronóstico 50-50'
+  if (i.favoriteWon === null) return 'Pronóstico parejo'
   if (i.favoriteWon) return `Pronóstico ${pct}% · ganó el favorito`
   if (i.upset) return `Sorpresa: ganaron con ${pct}%`
   return `Pronóstico ${pct}% · ganaron sin ser favoritos`

@@ -84,7 +84,7 @@ export function ReglasPage() {
             'Calibrando: con pocos partidos, los puntos todavía se mueven. Jugar más los afina.',
             `Insignias: ${BADGE_TITLE.racha} (más partidos ganados seguidos, desde ${MIN_RACHA}), ${BADGE_TITLE.presente} (más fechas seguidas jugadas, desde ${MIN_PRESENTE}) y ${BADGE_TITLE.dupla} (la pareja que más gana junta, desde ${MIN_TOGETHER} partidos).`,
             'Las insignias son de hoy: se pierden si se corta la racha o alguien te pasa. Si hay empate, se comparten.',
-            'El pronóstico usa los puntos.',
+            'El pronóstico sale de los puntos, con cautela: un partido de pádel tiene mucho azar, así que casi nunca pasa del 70%.',
             'Al armar, la app sugiere el partido más parejo.',
           ]}
         />
