@@ -101,6 +101,10 @@ export function AccesoPage() {
           {(claiming || canGoBack) && <IconButton icon={ChevronLeft} label="Atrás" size={26} onClick={back} />}
         </div>
         <div className="perfil-acceso__head perfil-acceso__head--compact">
+          {/* primera pantalla (no hay a quién elegir): con el logo */}
+          {!claiming && !canGoBack && (
+            <img src="/icon.svg" alt="" width={64} height={64} className="perfil-acceso__logo" />
+          )}
           <h1 className="t-title-2">{claiming ? `Entrar como ${claiming.name}` : 'Creá tu cuenta'}</h1>
           <p className="t-subhead">
             {claiming?.hasEmail ? 'Escribí tu email para entrar.' : 'Tu email queda como dueño de tu cuenta.'}

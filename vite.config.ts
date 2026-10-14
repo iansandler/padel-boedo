@@ -17,7 +17,7 @@ export default defineConfig({
         description: 'El abono del jueves, organizado: cupos, parejas, plata y ranking',
         lang: 'es',
         theme_color: '#f2f2f4',
-        background_color: '#f2f2f4',
+        background_color: '#ffffff', // pantalla de inicio en Android: el logo sobre blanco
         display: 'standalone',
         start_url: '/',
         icons: [

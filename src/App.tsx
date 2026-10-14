@@ -19,7 +19,7 @@ import { PlataPage } from './pages/PlataPage'
 import { PrivacidadPage } from './pages/PrivacidadPage'
 import { RankingPage } from './pages/RankingPage'
 import { ReglasPage } from './pages/ReglasPage'
-import { AvatarPhotos, Button, EmptyState, Skeleton, ToastProvider } from './ui'
+import { AvatarPhotos, Button, EmptyState, ToastProvider } from './ui'
 
 // Páginas visibles sin estar registrado
 const PUBLIC_PATHS = ['/privacidad', '/reglas', '/prioridad', '/puntos']
@@ -38,15 +38,17 @@ function ScrollToTop() {
   return null
 }
 
+// Pantalla de carga: el logo sobre fondo claro. Es la misma que trae
+// index.html antes del JS (estilos .boot ahí), así no hay salto al arrancar.
 function LoadingScreen() {
   return (
-    <main className="page" aria-busy="true" aria-label="Cargando">
-      <div className="page-header" />
-      <Skeleton height={34} width="55%" />
-      <Skeleton height={260} radius={14} />
-      <Skeleton height={64} radius={14} />
-      <Skeleton height={64} radius={14} />
-    </main>
+    <div className="boot" role="status" aria-label="Cargando Pádel Boedo">
+      <img className="boot__logo" src="/icon.svg" alt="" width={112} height={112} />
+      <div className="boot__name">Pádel Boedo</div>
+      <div className="boot__bar">
+        <span />
+      </div>
+    </div>
   )
 }
 
