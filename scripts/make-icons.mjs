@@ -3,12 +3,13 @@
 // Uso: node scripts/make-icons.mjs
 import { mkdirSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { logoFull, logoMaskable, logoOnWhite, logoRounded } from './logo-art.mjs'
+import { logoFull, logoMark, logoMaskable, logoOnWhite, logoRounded } from './logo-art.mjs'
 
 writeFileSync('public/icon.svg', logoRounded)
 writeFileSync('public/icon-full.svg', logoFull)
 writeFileSync('public/icon-maskable.svg', logoMaskable)
-console.log('✓ public/icon.svg, icon-full.svg, icon-maskable.svg')
+writeFileSync('public/logo-mark.svg', logoMark)
+console.log('✓ public/icon.svg, icon-full.svg, icon-maskable.svg, logo-mark.svg')
 
 const jobs = [
   { src: 'public/icon-full.svg', out: 'public/apple-touch-icon.png', size: 180 },

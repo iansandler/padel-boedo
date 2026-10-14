@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="pb-ink" gradientUnits="userSpaceOnUse" x1="140" y1="80" x2="420" y2="440">
+      <stop offset="0" stop-color="#3D8BFF"/>
+      <stop offset="1" stop-color="#1A4FC4"/>
+    </linearGradient>
+    <clipPath id="pb-tile"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <circle cx="404" cy="94" r="31" fill="#D7F032"/>
+  <g transform="translate(256 262) scale(1.1) translate(-278 -258)">
+    <g transform="rotate(38 336 148)">
+      <path d="M327 194h18v40a9 9 0 0 1 -18 0z" fill="url(#pb-ink)"/>
+      <path d="M322 186L336 206L350 186Z" fill="url(#pb-ink)"/>
+      <ellipse cx="336" cy="148" rx="39" ry="48" fill="url(#pb-ink)"/>
+      <g fill="#ffffff">
+        <circle cx="324" cy="131" r="5.2"/><circle cx="342" cy="126" r="5.2"/>
+        <circle cx="332" cy="148" r="5.2"/><circle cx="350" cy="144" r="5.2"/>
+        <circle cx="322" cy="165" r="5.2"/><circle cx="340" cy="167" r="5.2"/>
+      </g>
+    </g>
+    <circle cx="228" cy="166" r="33" fill="url(#pb-ink)"/>
+    <path d="M238 236C258 222 278 208 296 190L308 200C292 222 270 242 246 256Z" fill="url(#pb-ink)"/>
+    <path d="M252 220C302 262 290 368 150 440C236 368 244 292 214 242C224 228 238 220 252 220Z" fill="url(#pb-ink)"/>
+    <path d="M232 312C276 326 302 360 310 416C290 384 264 360 222 346Z" fill="url(#pb-ink)"/>
+  </g>
+</svg>

@@ -10,7 +10,7 @@ export default defineConfig({
       // la app avisa "Nueva versión · Actualizar" en vez de cambiar sola en
       // medio de una carga (ver components/UpdatePill.tsx)
       registerType: 'prompt',
-      includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['icon.svg', 'logo-mark.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Pádel Boedo',
         short_name: 'Pádel Boedo',

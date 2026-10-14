@@ -43,7 +43,7 @@ function ScrollToTop() {
 function LoadingScreen() {
   return (
     <div className="boot" role="status" aria-label="Cargando Pádel Boedo">
-      <img className="boot__logo" src="/icon.svg" alt="" width={112} height={112} />
+      <img className="boot__logo" src="/logo-mark.svg" alt="" width={136} height={136} />
       <div className="boot__name">Pádel Boedo</div>
       <div className="boot__bar">
         <span />
