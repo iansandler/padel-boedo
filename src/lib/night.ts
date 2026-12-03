@@ -1,5 +1,5 @@
 import { addDays } from './dates'
-import { computeLineup, membersFor, mondayOf } from './priority'
+import { argDate, AVAILABILITY, computeLineup, dayTierOf, membersFor, mondayOf } from './priority'
 import {
   effectiveDate,
   monthOf,
@@ -102,7 +102,8 @@ export function resolveNightStatuses(
         next = { ...s, status: 'jugo' }
         break
       case 'afuera':
-        next = { ...s, status: 'anotado', cancelledAt: undefined }
+        // un anotado ya está "afuera": no se toca (ni su marca de haber vuelto, ver resignedSignup)
+        next = s.status === 'anotado' ? s : { ...s, status: 'anotado', cancelledAt: undefined }
         break
       case 'cedio':
         next = { ...s, status: 'cedio' }
@@ -111,8 +112,16 @@ export function resolveNightStatuses(
         next = { ...s, status: 'no_show' }
         break
       case 'baja':
-        // solo se conserva una baja real (con su hora); no se inventan bajas
-        next = s.status === 'baja' ? s : { ...s, status: 'baja', cancelledAt: s.cancelledAt ?? nowIso }
+        // solo se conserva una baja real (con su hora); no se inventan bajas.
+        // En un "anotado" la hora vieja es la marca de que volvió después de
+        // bajarse (ver resignedSignup), no la de esta baja.
+        // Un "cedió" que en realidad no podía ir (3/12/2026: tocó "que juegue
+        // otro" y era "no puedo ir") pasa a baja con la hora en que dejó el
+        // lugar: con reemplazo y antes del día, ni suma ni resta. Un cedió
+        // viejo sin hora (antes de v9) se toma como avisado el día anterior.
+        if (s.status === 'baja') next = s
+        else if (s.status === 'cedio') next = { ...s, status: 'baja', cancelledAt: s.cancelledAt ?? avisoAt(day, 'aviso_antes') }
+        else next = { ...s, status: 'baja', cancelledAt: (s.status === 'anotado' ? undefined : s.cancelledAt) ?? nowIso }
         break
       case 'aviso_antes':
       case 'aviso_dia':
@@ -122,10 +131,13 @@ export function resolveNightStatuses(
     }
     if (next.status !== s.status || next.cancelledAt !== s.cancelledAt) out.push(next)
   }
-  // sin inscripción previa solo tiene sentido "jugó" (invitado o reemplazo)
+  // sin inscripción previa: "jugó" (invitado o reemplazo) o "afuera" (estaba
+  // disponible y la inscripción se perdió, p. ej. salió de la espera antes de
+  // que existiera la regla del lunes). Lo demás no tiene sentido sin inscripción.
   for (const [playerId, mark] of Object.entries(marks)) {
-    if (seen.has(playerId) || mark !== 'jugo') continue
-    out.push({ id: newId(), eventId, playerId, status: 'jugo', createdAt: nowIso })
+    if (seen.has(playerId)) continue
+    if (mark === 'jugo') out.push({ id: newId(), eventId, playerId, status: 'jugo', createdAt: nowIso })
+    else if (mark === 'afuera') out.push({ id: newId(), eventId, playerId, status: 'anotado', createdAt: nowIso })
   }
   return out
 }
@@ -142,11 +154,110 @@ export function playedFromMarks(marks: Record<string, NightMark>): string[] {
     .map(([id]) => id)
 }
 
+/** quiénes ocupan los lugares de la noche: en una cerrada, los que jugaron;
+ *  si no, los de adentro de la lista. Las parejas se arman con ellos, en cualquier fase. */
+export function nightRoster(event: PadelEvent, eventSignups: Signup[], cupo: string[]): string[] {
+  return event.status === 'jugada' ? eventSignups.filter((s) => s.status === 'jugo').map((s) => s.playerId) : cupo
+}
+
+/** las 3 formas de armar parejas con los mismos 4: cada toque rota los
+ *  compañeros ([a1,a2,b1,b2] → [a1,b1,b2,a2]) y al tercero vuelve a la primera */
+export function rotatePairs<T>([a1, a2, b1, b2]: readonly [T, T, T, T]): [T, T, T, T] {
+  return [a1, b1, b2, a2]
+}
+
+/** ventana para deshacer gratis: una baja se revierte y un "Me anoto" por error se borra */
+export const UNDO_WINDOW_MS = 15 * 60_000
+
+/** recién anotado: bajarse es deshacer un toque por error (la inscripción se
+ *  borra, como salir de la espera) y no una baja tardía. No vale para quien
+ *  volvió a anotarse después de una baja (lleva la marca: ver resignedSignup):
+ *  borrar esa inscripción borraría también la baja que ya había hecho. */
+export function isFreshSignup(s: Signup, nowMs: number): boolean {
+  const age = nowMs - Date.parse(s.createdAt)
+  return s.status === 'anotado' && !s.cancelledAt && age >= 0 && age < UNDO_WINDOW_MS
+}
+
+/**
+ * Volver a anotarse sobre una inscripción que ya no estaba vigente (una baja,
+ * una cesión). Dentro de los 15 minutos es "deshacer": recupera su lugar y no
+ * queda rastro. Después va al final de la fila (hora nueva) y conserva la hora
+ * de la baja como marca: si se baja otra vez es una baja de verdad, no un
+ * "Me anoto" por error. Sin la marca, bajarse el jueves (−2), volver a
+ * anotarse y bajarse de nuevo a los 5 minutos borraba la inscripción y la
+ * penalización. Nada más lee esa hora en un "anotado".
+ */
+export function resignedSignup(s: Signup, nowIso: string, nightDay?: string): Signup {
+  const recent = s.cancelledAt !== undefined && Date.parse(nowIso) - Date.parse(s.cancelledAt) < UNDO_WINDOW_MS
+  if (recent) return { ...s, status: 'anotado', cancelledAt: undefined }
+  // La marca es solo una hora: no dice si fue una baja o una cesión, y
+  // leaveWaitlist decide por la fecha (el mismo día = baja, −2). Una cesión
+  // se marca a más tardar el día anterior (mediodía): así salir de la espera
+  // la devuelve como cedió aunque haya cedido el jueves (sin esto, ceder el
+  // jueves, volver y salir terminaba en −2).
+  const cancelledAt =
+    s.status === 'cedio' && nightDay
+      ? [s.cancelledAt, avisoAt(nightDay, 'aviso_antes')].filter((x): x is string => Boolean(x)).sort()[0]
+      : s.cancelledAt
+  return { ...s, status: 'anotado', createdAt: nowIso, cancelledAt }
+}
+
+/**
+ * Salir de la espera (regla del grupo, 3/12/2026). Devuelve la fila que queda,
+ * o null si la inscripción se borra (neutro, como si nunca se hubiera anotado).
+ *
+ * - Volvió a anotarse después de dejar su lugar (lleva la marca de
+ *   resignedSignup): salir no borra lo que ya había pasado. Si lo había dejado
+ *   el mismo día de la noche, vuelve a ser esa baja (con su hora: la
+ *   penalización sigue); si fue antes, queda como cedió (+2): tenía lugar, se
+ *   lo dejó a otro y estuvo disponible en la espera. Sin esto, ceder, volver a
+ *   anotarse "por si alguien se baja" y salir borraba el cedió (caso Ian), y
+ *   bajarse el jueves, volver y salir borraba el −2.
+ * - Recién anotado (un toque por error, ver isFreshSignup): se borra.
+ * - Se anotó el lunes (o antes): ya quedó afuera — la lista se armó sin él —
+ *   así que salir cuenta como afuera (+2): queda como cedió (caso Guido).
+ * - Se anotó del martes en adelante: se borra. Anotarse tarde con la lista
+ *   llena y salir no suma.
+ */
+export function leaveWaitlist(s: Signup, event: PadelEvent, nowIso: string): Signup | null {
+  if (s.status !== 'anotado') return null
+  if (s.cancelledAt) {
+    const sameDay = argDate(s.cancelledAt) >= effectiveDate(event)
+    return { ...s, status: sameDay ? 'baja' : 'cedio' }
+  }
+  if (isFreshSignup(s, Date.parse(nowIso))) return null
+  if (dayTierOf(s.createdAt, event.date) === 0) return { ...s, status: 'cedio', cancelledAt: nowIso }
+  return null
+}
+
+/** lo que le cambia salir de la espera, en palabras: a mí ("te") o a otro ("le") */
+export function leaveNote(s: Signup | undefined, event: PadelEvent, who: 'te' | 'le', nowIso = new Date().toISOString()): string {
+  const kept = s ? leaveWaitlist(s, event, nowIso) : null
+  const subject = who === 'te' ? 'Te' : 'Le'
+  if (kept?.status === 'cedio') return `${subject} suma ${AVAILABILITY.afuera} de prioridad, como quedar afuera`
+  if (kept?.status === 'baja') return `Sigue contando ${who === 'te' ? 'tu' : 'su'} baja de hoy`
+  return who === 'te' ? 'No te afecta' : 'No le cambia nada'
+}
+
+/**
+ * Reabrir una noche cerrada: los que "jugaron" o "faltaron" vuelven a estar
+ * anotados, con su hora de inscripción original (conservan su lugar en la
+ * fila). Las bajas y cesiones quedan: pasaron de verdad. Devuelve solo las
+ * filas que cambian.
+ */
+export function reopenSignups(eventSignups: Signup[]): Signup[] {
+  return eventSignups
+    .filter((s) => s.status === 'jugo' || s.status === 'no_show')
+    .map((s) => ({ ...s, status: 'anotado' as const, cancelledAt: undefined }))
+}
+
 /** qué pasó con una fecha que no se jugó como siempre */
 export type NightOutcome =
   | { kind: 'suspendida'; aFavor: boolean } // no se jugó: el turno queda a favor o se pierde
   | { kind: 'otro_dia'; playDate: string } // se pasa a otro día (mismas inscripciones)
-  | { kind: 'reactivar' } // deshacer: vuelve a estar abierta
+  // deshacer: vuelve a estar abierta, con su lista. undo = se deshace un cierre
+  // recién hecho: queda exactamente como estaba (se sigue cerrando sola)
+  | { kind: 'reactivar'; undo?: boolean }
 
 // ============================================================
 // Estado de una fecha para la pantalla del jueves.
@@ -166,6 +277,43 @@ export function matchesOfNight(event: PadelEvent, matches: Match[]): Match[] {
   return matches
     .filter((m) => m.eventId === event.id || (!m.eventId && m.date === day))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+/**
+ * El partido que ya está cargado para esta noche (de una cancha), para
+ * corregirlo en vez de sumar otro: el de la noche o, si no tiene, uno suelto
+ * con los mismos 4 fechado al día siguiente. Ese es el que se carga desde
+ * Ranking pasada la medianoche: queda con fecha del viernes y sin vínculo, la
+ * noche sigue diciendo "Falta el resultado" y el que lo carga ahí lo contaba
+ * dos veces en el ranking.
+ */
+export function matchToCorrect(event: PadelEvent, matches: Match[], playerIds: readonly string[]): Match | undefined {
+  const own = matchesOfNight(event, matches)[0]
+  if (own) return own
+  const four = new Set(playerIds)
+  if (four.size !== 4) return undefined
+  const nextDay = addDays(effectiveDate(event), 1)
+  return matches.find((m) => !m.eventId && m.date === nextDay && [...m.teamA, ...m.teamB].every((id) => four.has(id)))
+}
+
+/**
+ * Las marcas con las que se cierra una noche de una cancha al guardar su
+ * resultado: jugaron los 4 del partido y nadie más. Si otro teléfono la cerró
+ * antes con otra gente (un invitado en lugar de uno que faltó), el panel de
+ * este no sabe de esa fila y no trae marca para ella: sin esto quedaban 5 en
+ * "jugó" y la cancha se dividía entre 5. Quien figura como "jugó", no está en
+ * el partido y no tiene marca queda "afuera" (no jugó y no se le cobra).
+ */
+export function marksForMatch(
+  eventSignups: Signup[],
+  marks: Record<string, NightMark>,
+  matchPlayerIds: readonly string[],
+): Record<string, NightMark> {
+  const out = { ...marks }
+  for (const s of eventSignups) {
+    if (s.status === 'jugo' && !matchPlayerIds.includes(s.playerId) && !out[s.playerId]) out[s.playerId] = 'afuera'
+  }
+  return out
 }
 
 export function nightPhase(event: PadelEvent, _matches: Match[], today: string): NightPhase {
@@ -190,14 +338,12 @@ export function isThursdayEvent(e: PadelEvent): boolean {
  * resultado, otra cancha o "no se jugó"). Si no, el turno queda como
  * "pendiente" y la plata se vuelve un crédito que el club nunca dio.
  */
-export function pendingNights(events: PadelEvent[], signups: Signup[], matches: Match[], today: string): PadelEvent[] {
+export function pendingNights(events: PadelEvent[], _signups: Signup[], matches: Match[], today: string): PadelEvent[] {
   return events
     .filter(
-      (e) =>
-        isThursdayEvent(e) &&
-        effectiveDate(e) < today &&
-        nightPhase(e, matches, today) === 'por_cargar' &&
-        (e.kind === 'abono' || signups.some((s) => s.eventId === e.id && s.status !== 'baja')),
+      // también un partido extra sin anotados: si desaparece de las listas,
+      // nadie puede decir "no se jugó" y el turno queda usado para siempre
+      (e) => isThursdayEvent(e) && effectiveDate(e) < today && nightPhase(e, matches, today) === 'por_cargar',
     )
     .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))
 }
@@ -213,6 +359,14 @@ export function pendingNights(events: PadelEvent[], signups: Signup[], matches: 
 // Si algo no cierra (alguien de la lista no está en el partido, lista
 // incompleta), no se adivina: queda para que lo cierre una persona.
 //
+// Una noche pasada que una persona REABRIÓ (REOPENED_NOTE) no se vuelve a
+// cerrar sola: alguien dijo que ese cierre estaba mal.
+//
+// El cierre escribe primero las inscripciones y al final la fecha (ver
+// DataContext). Si se corta en el medio queda una noche abierta con algunos
+// ya en "jugó": cuentan como parte de la lista, así el próximo intento llega
+// al mismo cupo y la termina de cerrar.
+//
 // Noches VIEJAS (antes de AUTO_CLOSE_FROM) con el resultado ya cargado (p. ej.
 // desde Ranking, que no cerraba la fecha): el partido manda. Jugaron los del
 // partido y los demás anotados quedaron afuera. La lista de esa noche no se
@@ -225,6 +379,9 @@ export const AUTO_CLOSE_FROM = '2026-10-15'
 /** marca que deja el cierre automático en events.notes */
 export const AUTO_CLOSE_NOTE = 'auto'
 
+/** marca (events.notes) de una noche pasada que una persona reabrió: ya no se cierra sola */
+export const REOPENED_NOTE = 'reabierta'
+
 /** el lunes en que una noche sin partido se cierra sola */
 export function autoCloseDay(event: PadelEvent): string {
   return addDays(mondayOf(effectiveDate(event)), 7)
@@ -232,7 +389,12 @@ export function autoCloseDay(event: PadelEvent): string {
 
 /** ¿esta noche se va a cerrar sola si nadie hace nada? */
 export function closesByItself(event: PadelEvent, cupoSize: number): boolean {
-  return isThursdayEvent(event) && effectiveDate(event) >= AUTO_CLOSE_FROM && cupoSize >= event.cupos
+  return (
+    isThursdayEvent(event) &&
+    event.notes !== REOPENED_NOTE &&
+    effectiveDate(event) >= AUTO_CLOSE_FROM &&
+    cupoSize >= event.cupos
+  )
 }
 
 export type AutoClose = { event: PadelEvent; marks: Record<string, NightMark>; reason: 'partido' | 'lunes' }
@@ -251,6 +413,7 @@ export function autoClosePlan(input: {
       (e) =>
         isThursdayEvent(e) &&
         (e.status === 'abierta' || e.status === 'confirmada') &&
+        e.notes !== REOPENED_NOTE &&
         effectiveDate(e) < today,
     )
     .sort((a, b) => effectiveDate(a).localeCompare(effectiveDate(b)))
@@ -270,7 +433,8 @@ export function autoClosePlan(input: {
       abonoMemberIds: membersFor(month, abonoMonths),
       rankingPoints,
       monthPairs: abonoMonths.find((m) => m.month === month)?.pairs ?? [],
-      candidateIds: eventSignups.filter((s) => s.status === 'anotado').map((s) => s.playerId),
+      // "jugó" en una noche abierta = un cierre automático que se cortó: sigue en la lista
+      candidateIds: eventSignups.filter((s) => s.status === 'anotado' || s.status === 'jugo').map((s) => s.playerId),
       targetSignups: eventSignups,
     })
     const played = new Set(matchesOfNight(e, matches).flatMap((m) => [...m.teamA, ...m.teamB]))

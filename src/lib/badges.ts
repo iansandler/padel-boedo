@@ -1,5 +1,14 @@
 import { byWinRate, MIN_TOGETHER, pairRecords } from './analysis'
-import { matchWinner, type Match, type Player, type PlayerStats } from './types'
+import { matchesOfNight } from './night'
+import {
+  effectiveDate,
+  matchWinner,
+  type Match,
+  type PadelEvent,
+  type Player,
+  type PlayerStats,
+  type Signup,
+} from './types'
 
 // Insignias: pocas y con criterio fijo, de lo que ya sabemos de los partidos.
 // Las tiene quien está arriba HOY (rachas actuales, no récords históricos) y
@@ -11,7 +20,7 @@ export type Badge = {
   key: BadgeKey
   title: string
   detail: string
-  /** el número de la insignia: partidos ganados seguidos · fechas seguidas · ganados con la dupla */
+  /** el número de la insignia: partidos ganados seguidos · fechas del abono seguidas · ganados con la dupla */
   value: number
 }
 
@@ -44,29 +53,63 @@ function drawsSinceLastLoss(id: string, newestFirst: Match[]): number {
   return draws
 }
 
-/** fechas seguidas que jugó cada uno, contando desde la última fecha con partidos */
-export function presentRuns(matches: Match[]): Record<string, number> {
+/** de la tanda más nueva para atrás: cuántas seguidas jugó cada uno (se corta en la primera que faltó) */
+function runsFrom(newestFirst: Set<string>[]): Record<string, number> {
+  const runs: Record<string, number> = {}
+  for (const id of new Set(newestFirst.flatMap((s) => [...s]))) {
+    const n = newestFirst.findIndex((s) => !s.has(id))
+    runs[id] = n === -1 ? newestFirst.length : n
+  }
+  return runs
+}
+
+/** las fechas del abono y sus inscripciones: de ahí sale "Presente" */
+export type NightsData = { events: PadelEvent[]; signups: Signup[] }
+
+/**
+ * Fechas del ABONO seguidas que jugó cada uno, desde la última jugada para
+ * atrás. Cuenta noches (fechas del abono cerradas como jugadas), no días con
+ * partidos: un partido extra del sábado no es una fecha, y antes le cortaba la
+ * racha a quien venía jugando todos los jueves pero no fue ese sábado.
+ * - jugada en otra cancha: cuenta igual (se jugó)
+ * - suspendida: no cuenta ni corta
+ * - quién jugó: las inscripciones marcadas "jugó"; si la noche quedó cerrada
+ *   sin ninguna, los del partido de esa noche; si tampoco hay, no se sabe
+ *   quién fue y no le corta la racha a nadie
+ */
+export function presentRuns(events: PadelEvent[], signups: Signup[], matches: Match[] = []): Record<string, number> {
+  const nights = events
+    .filter((e) => e.kind === 'abono' && e.status === 'jugada')
+    .sort((a, b) => effectiveDate(b).localeCompare(effectiveDate(a)) || b.date.localeCompare(a.date))
+  const played: Set<string>[] = []
+  for (const e of nights) {
+    const ids = new Set(signups.filter((s) => s.eventId === e.id && s.status === 'jugo').map((s) => s.playerId))
+    if (ids.size === 0) for (const m of matchesOfNight(e, matches)) for (const id of [...m.teamA, ...m.teamB]) ids.add(id)
+    if (ids.size > 0) played.push(ids)
+  }
+  return runsFrom(played)
+}
+
+/**
+ * Como se contaba antes: días con partidos, de cualquier tipo. Queda solo para
+ * quien todavía llama a computeBadges sin las fechas del abono.
+ */
+export function matchDayRuns(matches: Match[]): Record<string, number> {
   const byDate = new Map<string, Set<string>>()
   for (const m of matches) {
     const set = byDate.get(m.date) ?? new Set<string>()
     for (const id of [...m.teamA, ...m.teamB]) set.add(id)
     byDate.set(m.date, set)
   }
-  // de la fecha más nueva para atrás
-  const played = [...byDate.entries()].sort((x, y) => y[0].localeCompare(x[0])).map(([, ids]) => ids)
-  const runs: Record<string, number> = {}
-  for (const id of new Set(played.flatMap((s) => [...s]))) {
-    // se corta en la primera fecha que no jugó
-    const n = played.findIndex((s) => !s.has(id))
-    runs[id] = n === -1 ? played.length : n
-  }
-  return runs
+  return runsFrom([...byDate.entries()].sort((x, y) => y[0].localeCompare(x[0])).map(([, ids]) => ids))
 }
 
 export function computeBadges(
   players: Player[],
   matches: Match[],
   stats: Record<string, PlayerStats>,
+  /** las fechas del abono (para "Presente"); sin esto se cuenta por días con partidos, como antes */
+  nights?: NightsData,
 ): Record<string, Badge[]> {
   const eligible = players.filter((p) => p.active && (stats[p.id]?.matches ?? 0) > 0)
   const ids = new Set(eligible.map((p) => p.id))
@@ -97,7 +140,7 @@ export function computeBadges(
     })
   }
 
-  const runs = presentRuns(matches)
+  const runs = nights ? presentRuns(nights.events, nights.signups, matches) : matchDayRuns(matches)
   for (const { id, n } of leaders((id) => runs[id] ?? 0, MIN_PRESENTE))
     give(id, {
       key: 'presente',

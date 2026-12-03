@@ -50,7 +50,7 @@ function RecentMatch({ match, playerId, names }: { match: Match; playerId: strin
 
 export function JugadorPage() {
   const { id = '' } = useParams()
-  const { players, matches, computed, voteSummary } = useData()
+  const { players, matches, events, signups, computed, voteSummary } = useData()
 
   const player = players.find((p) => p.id === id)
   const st = computed.stats[id]
@@ -74,8 +74,9 @@ export function JugadorPage() {
   const nota = useMemo(() => groupScore(voteSummary, id), [voteSummary, id])
   // las insignias se calculan contra todo el grupo (son "el que más", no un récord propio)
   const badges = useMemo(
-    () => computeBadges(players, matches, computed.stats)[id] ?? [],
-    [players, matches, computed, id],
+    // con las fechas del abono, igual que la tabla: si no, "Presente" contaba distinto acá y allá
+    () => computeBadges(players, matches, computed.stats, { events, signups })[id] ?? [],
+    [players, matches, computed, events, signups, id],
   )
 
   if (!player || !st) {

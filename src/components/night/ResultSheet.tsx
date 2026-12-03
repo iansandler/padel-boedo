@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useData, type NightCloseOptions } from '../../context/DataContext'
 import { joinNames, money } from '../../lib/format'
 import { suggestFor4 } from '../../lib/matchmaker'
-import { defaultMarks, playedFromMarks, type NightMark } from '../../lib/night'
+import { defaultMarks, playedFromMarks, rotatePairs, type NightMark } from '../../lib/night'
 import { computeAll } from '../../lib/ratings'
 import { completeSets, emptySets, scoreProblem, scoreWarning, winnerOf, type SetDraft } from '../../lib/score'
 import { resultMessage, shareText } from '../../lib/share'
@@ -17,6 +17,12 @@ import { type NightInfo } from './useNight'
 // teclado propio, ¿otra cancha?, quién cedió/faltó/avisó. Guardar = guarda el
 // partido y cierra la noche. Con los 4 lugares llenos las parejas no van dos
 // veces: ya están (con su punto) en la grilla del marcador.
+// Las parejas se ven y se confirman: si nadie las eligió antes, lo precargado
+// es solo la sugerencia de la app, así que el armado arranca abierto y dice
+// que es una sugerencia. "Cambiar parejas" (un toque = la siguiente de las 3
+// formas) está siempre que haya 4 elegidos.
+// Al abrir relee del servidor: hasta que se toca algo, el panel sigue a los
+// datos (un teléfono que quedó atrás no carga sobre una lista vieja).
 
 type Slots = [string | null, string | null, string | null, string | null]
 type Delta = { id: string; name: string; delta: number; points: number }
@@ -28,7 +34,7 @@ const ABSENT_OPTIONS: NightMark[] = ['cedio', 'aviso_antes', 'aviso_dia', 'no_sh
 function initialSlots(night: NightInfo, match: Match | undefined, ratings: ReturnType<typeof useData>['computed']): Slots {
   if (match) return [match.teamA[0], match.teamA[1], match.teamB[0], match.teamB[1]]
   if (night.pairs) return [night.pairs[0][0], night.pairs[0][1], night.pairs[1][0], night.pairs[1][1]]
-  const roster = night.event.status === 'jugada' ? night.played : night.lineup.cupo
+  const roster = night.roster
   if (roster.length === 4) {
     // la misma sugerencia que "Armar parejas" (con los partidos repetidos)
     const best = suggestFor4(roster, ratings.ratings, ratings.pairCounts, ratings.matchupCounts)[0]
@@ -55,24 +61,58 @@ export function ResultSheet({
   const { run, busy } = useAction()
   const { event, names } = night
 
-  const [slots, setSlots] = useState<Slots>(() => initialSlots(night, match, data.computed))
-  const [picked, setPicked] = useState<number | null>(null)
-  // elegir o cambiar jugadores: abierto de entrada solo si falta alguno
-  const [editTeams, setEditTeams] = useState(() => slots.some((s) => !s))
+  const { refresh } = data
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  // el partido que se edita: el que se pidió, como está AHORA en los datos (no
+  // la copia de cuando se abrió el panel: guardar pisaría con el marcador viejo
+  // lo que otro teléfono acaba de corregir) o, si llegó con el refresco (lo
+  // cargó otro teléfono), el de la noche
+  const current = (match && night.matches.find((m) => m.id === match.id)) ?? match ?? night.matches[0]
+  // Jugadores y marcador siguen a los datos hasta el primer toque; desde ahí
+  // manda el borrador (y el panel ya no se cierra rozando el fondo).
+  const [draft, setDraft] = useState<{ slots: Slots; sets: SetDraft[] } | null>(null)
+  const live = {
+    slots: initialSlots(night, current, data.computed),
+    sets: current ? current.sets.map((s) => ({ ...s })) : emptySets(),
+  }
+  const { slots, sets } = draft ?? live
+  const setSlots = (change: (prev: Slots) => Slots) =>
+    setDraft((d) => {
+      const cur = d ?? live
+      return { ...cur, slots: change(cur.slots) }
+    })
+  const setSets = (next: SetDraft[]) => setDraft((d) => ({ ...(d ?? live), sets: next }))
+
+  // sin parejas elegidas ni partido, los 4 de la lista vienen armados con la
+  // sugerencia de la app: hay que verla y confirmarla, no es lo que se jugó
+  const suggested = !current && !night.pairs && night.roster.length === 4
+  const [pairsSeen, setPairsSeen] = useState(false)
+  // el lugar elegido: de entrada el primero vacío, así se ven los nombres y "+ Nuevo"
+  const [pickedAt, setPicked] = useState<number | null | undefined>(undefined)
+  const firstEmpty = slots.findIndex((s) => !s)
+  const picked = pickedAt === undefined ? (firstEmpty >= 0 ? firstEmpty : null) : pickedAt
+  // elegir o cambiar jugadores: abierto de entrada si falta alguno o si las parejas son una sugerencia
+  const [editTeamsAt, setEditTeams] = useState<boolean | null>(null)
+  const editTeams = editTeamsAt ?? (firstEmpty >= 0 || suggested)
   const teamsRef = useRef<HTMLDivElement>(null)
   const openTeams = () => {
     setEditTeams(true)
     // el botón desaparece: el foco pasa al primer jugador
     requestAnimationFrame(() => teamsRef.current?.querySelector('button')?.focus())
   }
-  const [sets, setSets] = useState<SetDraft[]>(() => (match ? match.sets.map((s) => ({ ...s })) : emptySets()))
   const [otherCourt, setOtherCourt] = useState(startOtherCourt || Boolean(event.venue))
   const [venue, setVenue] = useState(event.venue ?? '')
   const [aFavor, setAFavor] = useState(event.turno !== 'perdido')
   const [absent, setAbsent] = useState<Record<string, NightMark>>({})
-  // mismo id en cada intento: reintentar o reabrir edita el mismo partido, nunca lo duplica
-  const [matchId] = useState(() => match?.id ?? night.matches[0]?.id ?? newId())
-  const [createdAt] = useState(() => match?.createdAt ?? night.matches[0]?.createdAt ?? new Date().toISOString())
+  // mismo id en cada intento: reintentar o reabrir edita el mismo partido, nunca
+  // lo duplica (y si otro teléfono ya cargó el de esta noche, al guardar se
+  // corrige ese: ver saveNightResult)
+  const [newMatch] = useState(() => ({ id: newId(), createdAt: new Date().toISOString() }))
+  const matchId = current?.id ?? newMatch.id
+  const createdAt = current?.createdAt ?? newMatch.createdAt
   const [done, setDone] = useState<{
     match: Match
     deltas: Delta[]
@@ -85,7 +125,7 @@ export function ResultSheet({
   const teamB = [slots[2], slots[3]].filter(Boolean) as string[]
 
   // los que estaban adentro y no jugaron: hay que decir qué pasó
-  const roster = event.status === 'jugada' ? night.played : night.lineup.cupo
+  const roster = night.roster
   // (con 8 lugares hay otro partido en la otra cancha: no se pregunta por ellos)
   const absentees = event.cupos === 4 ? roster.filter((id) => !chosen.includes(id)) : []
 
@@ -124,7 +164,13 @@ export function ResultSheet({
   const winner = winnerOf(sets)
   const warning = scoreWarning(sets)
 
+  const fourChosen = new Set(chosen).size === 4
+  // hay algo cargado que se perdería al cerrar el panel sin querer
+  const dirty = draft !== null || Object.keys(absent).length > 0
+
   const tapSlot = (i: number) => {
+    // desde acá el armado queda abierto (si no, se cerraría solo al completar los 4)
+    setEditTeams(true)
     if (picked === null) return setPicked(i)
     if (picked === i) return setPicked(null)
     // intercambiar dos jugadores (entre parejas o dentro de una)
@@ -133,34 +179,47 @@ export function ResultSheet({
       ;[next[picked], next[i]] = [next[i], next[picked]]
       return next
     })
+    setPairsSeen(true)
     setPicked(null)
   }
 
   const placeAt = (i: number, pid: string) => {
+    setEditTeams(true)
     setSlots((prev) => {
       const next = [...prev] as Slots
       next[i] = pid
       return next
     })
+    // sigue con el próximo lugar vacío: se eligen los que faltan de corrido
+    const empty = slots.findIndex((s, k) => !s && k !== i)
+    setPicked(empty >= 0 ? empty : null)
+  }
+
+  // las 3 formas de armar parejas con estos 4, de a un toque
+  const rotate = () => {
+    setSlots((prev) => rotatePairs(prev))
+    setPairsSeen(true)
     setPicked(null)
   }
 
   const save = () =>
     run(async () => {
-      const m: Match = {
+      const draftMatch: Match = {
         id: matchId,
         date: night.day,
         teamA: [slots[0]!, slots[1]!],
         teamB: [slots[2]!, slots[3]!],
         sets: completeSets(sets),
-        notes: otherCourt ? venue.trim() || 'Otra cancha' : match?.notes,
+        notes: otherCourt ? venue.trim() || 'Otra cancha' : current?.notes,
         createdAt,
         eventId: event.id,
       }
+      // devuelve el partido como quedó: si otro teléfono ya había cargado el de
+      // esta noche, se corrigió ese (mismo id) en vez de sumar otro al ranking
+      const m = await data.saveNightResult(event, draftMatch, marks, opts)
       const before = computeAll(data.players, data.matches.filter((x) => x.id !== m.id))
       // (el partido se guarda con el mismo id: si había uno, se reemplaza)
       const after = computeAll(data.players, [...data.matches.filter((x) => x.id !== m.id), m])
-      await data.saveNightResult(event, m, marks, opts)
       await pay.register()
       setDone({
         match: m,
@@ -253,6 +312,17 @@ export function ResultSheet({
   }
 
   // ---------- carga ----------
+  // una sola línea de ayuda, según qué falta hacer
+  const teamsHint = (() => {
+    if (picked !== null) {
+      return slots[picked]
+        ? 'Tocá otro para cambiarlos de lugar, o elegí quién lo reemplaza'
+        : 'Elegí quién jugó en ese lugar'
+    }
+    if (firstEmpty >= 0) return 'Tocá el lugar vacío para elegir quién jugó'
+    if (suggested && !pairsSeen) return 'Parejas sugeridas. Si jugaron distinto, tocá Cambiar parejas'
+    return 'Tocá dos jugadores para cambiarlos de lugar'
+  })()
   const slot = (i: number) => {
     const id = slots[i]
     return (
@@ -273,7 +343,8 @@ export function ResultSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title={match ? 'Editar resultado' : 'Resultado'}
+      title={current ? 'Editar resultado' : 'Resultado'}
+      keepOpen={dirty}
       footer={
         <>
           {problem ? (
@@ -291,52 +362,64 @@ export function ResultSheet({
         </>
       }
     >
-      {editTeams && (
-        <div className="stack">
-          <div className="result-teams" ref={teamsRef}>
-            <div className="result-team">
-              <span className="team-dot team-dot--a" aria-hidden />
-              {slot(0)}
-              {slot(1)}
-            </div>
-            <span className="t-label">vs</span>
-            <div className="result-team">
-              <span className="team-dot team-dot--b" aria-hidden />
-              {slot(2)}
-              {slot(3)}
-            </div>
+      <div className="stack">
+        {/* quién jugó con quién: siempre a mano, arriba del marcador */}
+        {(fourChosen || !editTeams) && (
+          <div className="row spread">
+            {fourChosen ? (
+              <Button size="sm" onClick={rotate}>
+                Cambiar parejas
+              </Button>
+            ) : (
+              <span />
+            )}
+            {!editTeams && (
+              <Button variant="subtle" size="sm" onClick={openTeams}>
+                Cambiar jugadores
+              </Button>
+            )}
           </div>
-          <div className="t-footnote t-center">
-            {picked === null ? 'Tocá dos jugadores para cambiarlos de lugar' : 'Tocá otro para cambiar, o elegí quién jugó'}
-          </div>
-          {picked !== null && (
-            <div className="chips">
-              {others.map((p) => (
-                <Chip key={p.id} onClick={() => placeAt(picked, p.id)}>
-                  {p.name}
-                </Chip>
-              ))}
-              {/* el lugar elegido queda fijo aunque el alta tarde un momento */}
-              <NewPlayerChip key={picked} onAdded={(id) => placeAt(picked, id)} />
+        )}
+        {editTeams && (
+          <>
+            <div className="result-teams" ref={teamsRef}>
+              <div className="result-team">
+                <span className="team-dot team-dot--a" aria-hidden />
+                {slot(0)}
+                {slot(1)}
+              </div>
+              <span className="t-label">vs</span>
+              <div className="result-team">
+                <span className="team-dot team-dot--b" aria-hidden />
+                {slot(2)}
+                {slot(3)}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+            <div className="t-footnote t-center">{teamsHint}</div>
+            {picked !== null && (
+              <div className="chips">
+                {others.map((p) => (
+                  <Chip key={p.id} onClick={() => placeAt(picked, p.id)}>
+                    {p.name}
+                  </Chip>
+                ))}
+                {/* el lugar elegido queda fijo aunque el alta tarde un momento */}
+                <NewPlayerChip key={picked} onAdded={(id) => placeAt(picked, id)} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
+      {/* si el partido llega con el refresco, el cursor del marcador arranca de nuevo */}
       <ScoreInput
+        key={current?.id ?? 'nuevo'}
         sets={sets}
         onChange={setSets}
         teamA={<TeamLabel team="a" ids={teamA} names={names} />}
         teamB={<TeamLabel team="b" ids={teamB} names={names} />}
       />
       {warning && <div className="t-footnote t-warning t-center">{warning}</div>}
-      {!editTeams && (
-        <div className="row">
-          <Button variant="subtle" size="sm" onClick={openTeams}>
-            Cambiar jugadores
-          </Button>
-        </div>
-      )}
 
       {absentees.length > 0 && (
         <div className="stack stack--sm">
@@ -378,7 +461,7 @@ export function ResultSheet({
             </Field>
             <Switch checked={aFavor} onChange={setAFavor}>
               <span className="t-strong">El club no cobró el turno</span>
-              <div className="t-footnote">{aFavor ? 'Se descuenta el mes que viene' : 'Se reparte entre las otras noches del mes'}</div>
+              <div className="t-footnote">{aFavor ? 'El turno queda para otro jueves' : 'El turno se pierde: lo absorben los abonados'}</div>
             </Switch>
           </>
         )}

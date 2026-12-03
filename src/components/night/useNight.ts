@@ -1,10 +1,9 @@
 import { useMemo } from 'react'
 import { useData } from '../../context/DataContext'
-import { shiftMonth, todayAR } from '../../lib/dates'
-import { monthName, joinNames } from '../../lib/format'
+import { todayAR } from '../../lib/dates'
+import { joinNames } from '../../lib/format'
 import { suggestFor4 } from '../../lib/matchmaker'
-import { turnPrice } from '../../lib/money'
-import { matchesOfNight, nightPhase, type NightPhase } from '../../lib/night'
+import { matchesOfNight, nightPhase, nightRoster, type NightPhase } from '../../lib/night'
 import { computeLineup, membersFor, mondayOf, type Lineup, type PriorityScore } from '../../lib/priority'
 import { winProbability } from '../../lib/ratings'
 import { nightMessage, recoveryMessage, type NightShare } from '../../lib/share'
@@ -43,7 +42,10 @@ export type NightInfo = {
   ifIJoin: { inCupo: boolean; position: number; firm: boolean } | null
   abonoMonth: AbonoMonth | undefined
   monthPairs: Pair[]
-  /** parejas guardadas, si siguen valiendo para los 4 de adentro */
+  /** quiénes ocupan los lugares: en una noche cerrada los que jugaron; si no,
+   *  los de adentro. Con 4 se pueden armar o cambiar parejas, en cualquier fase. */
+  roster: string[]
+  /** parejas guardadas, si siguen valiendo para esos 4 */
   pairs: [Pair, Pair] | null
   pWinA: number | null
   matches: Match[]
@@ -140,7 +142,7 @@ export function buildNight(event: PadelEvent, d: NightData, today: string): Nigh
   }
 
   const played = eventSignups.filter((s) => s.status === 'jugo').map((s) => s.playerId)
-  const roster = event.status === 'jugada' ? played : lineup.cupo
+  const roster = nightRoster(event, eventSignups, lineup.cupo)
   const saved = event.pairs.length === 2 ? (event.pairs as [Pair, Pair]) : null
   const pairs = saved && roster.length === 4 && saved.flat().every((id) => roster.includes(id)) ? saved : null
   const get = (id: string) => computed.ratings[id] ?? { mu: 25, sigma: 25 / 3 }
@@ -162,6 +164,7 @@ export function buildNight(event: PadelEvent, d: NightData, today: string): Nigh
     ifIJoin,
     abonoMonth,
     monthPairs,
+    roster,
     pairs,
     pWinA,
     matches: matchesOfNight(event, matches),
@@ -184,15 +187,12 @@ export function useNight(event: PadelEvent): NightInfo {
 }
 
 /** lo que se manda al grupo de esta fecha (ver nightMessage en lib/share.ts) */
-export function nightShareOf(night: NightInfo, events: PadelEvent[], abonoMonths: AbonoMonth[]): NightShare {
+export function nightShareOf(night: NightInfo): NightShare {
   const { event, names, lineup, day } = night
   const nm = (ids: readonly string[]) => ids.map((id) => names[id] ?? '?')
   const duo = (p: readonly string[]) => nm(p) as [string, string]
   const m = night.matches[0]
-  const month = monthOf(event.date)
   const aFavor = event.turno === 'a_favor'
-  // plata a favor solo si es del abono y ningún partido extra usó el turno (lo mismo que cuenta Plata)
-  const credit = aFavor && event.kind === 'abono' && !recoveryOf(event, events)
   return {
     day,
     slotDate: event.date,
@@ -210,21 +210,16 @@ export function nightShareOf(night: NightInfo, events: PadelEvent[], abonoMonths
       : undefined,
     suspension:
       night.phase === 'suspendida'
-        ? {
-            day,
-            aFavor,
-            amount: credit ? turnPrice(month, abonoMonths, events) : 0,
-            nextMonth: monthName(shiftMonth(month, 1)),
-          }
+        ? { day, aFavor }
         : undefined,
   }
 }
 
 /** lo que se manda de esta fecha: si se suspendió y ya tiene partido extra, se avisa ese */
-export function nightShareText(night: NightInfo, events: PadelEvent[], abonoMonths: AbonoMonth[]): string {
+export function nightShareText(night: NightInfo, events: PadelEvent[]): string {
   const rec = night.phase === 'suspendida' ? recoveryOf(night.event, events) : undefined
   if (rec) return recoveryMessage({ date: rec.playDate ?? rec.date, sourceDay: night.day })
-  return nightMessage(nightShareOf(night, events, abonoMonths))
+  return nightMessage(nightShareOf(night))
 }
 
 /** el partido extra que usa el turno de esta fecha, si hay */

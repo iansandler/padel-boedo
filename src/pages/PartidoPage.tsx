@@ -1,10 +1,12 @@
 import { ChevronRight, SearchX } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { NewPlayerChip } from '../components/night/MarksSheet'
 import { useData } from '../context/DataContext'
 import { todayAR } from '../lib/dates'
 import { fmtDay } from '../lib/format'
 import { isThursdayEvent } from '../lib/night'
+import { duplicateMatch, nightOfMatch, samePairs } from '../lib/partido'
 import { computeAll } from '../lib/ratings'
 import { completeSets, emptySets, scoreProblem, scoreWarning, winnerOf, type SetDraft } from '../lib/score'
 import { effectiveDate, matchWinner, newId, type Match, type PadelEvent, type Signup } from '../lib/types'
@@ -19,6 +21,7 @@ import {
   ScoreInput,
   Section,
   Sheet,
+  useToast,
 } from '../ui'
 import { DeltaText, TeamLabel } from './ranking/bits'
 import { activeByName, nameMap, pairName } from './ranking/stats'
@@ -27,6 +30,9 @@ import '../styles/ranking.css'
 
 // Cargar o editar un partido (/partido/nuevo · /partido/:id).
 // ?event=<id> prellena fecha y jugadores desde una fecha del abono.
+// El partido de una noche del Registro se edita acá solo en el marcador:
+// quiénes jugaron y qué día lo dice la noche (inscripciones, cupos, plata),
+// y cambiarlo de este lado los dejaría contando cosas distintas.
 
 const LIST = '/ranking?vista=partidos'
 
@@ -69,14 +75,24 @@ function PlayerSlot({
   name,
   me,
   label,
+  locked,
   onClick,
 }: {
   playerId: string | null
   name: string
   me: boolean
   label: string
+  /** partido de una noche: se ve quién jugó, no se cambia desde acá */
+  locked: boolean
   onClick: () => void
 }) {
+  if (locked)
+    return (
+      <div className="rank-slot rank-slot--locked">
+        {playerId && <Avatar id={playerId} name={name} size={36} me={me} />}
+        <span className="truncate">{name}</span>
+      </div>
+    )
   return (
     <button
       type="button"
@@ -98,12 +114,16 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
   const [params] = useSearchParams()
   const { run, busy } = useAction()
   const { remove, busy: removing } = useDeleteMatch()
+  const { show } = useToast()
   const leaving = useRef(false)
   const today = todayAR()
 
   const isNew = id === 'nuevo'
   const editing = isNew ? undefined : matches.find((m) => m.id === id)
   const names = useMemo(() => nameMap(players), [players])
+  // la noche del Registro a la que pertenece: si la hay, jugadores y fecha quedan fijos
+  const night = editing ? nightOfMatch(editing, events) : undefined
+  const locked = night !== undefined
 
   const [initial] = useState(() => {
     if (editing)
@@ -255,26 +275,55 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
             : 'Gana la pareja 2'
           : null
 
+  // Partido nuevo que ya está cargado (mismo día, mismos 4): pasa cuando dos
+  // cargan el mismo resultado, cada uno desde su celular. Guardarlo otra vez
+  // les contaría el partido dos veces a los cuatro. Eso se frena solo si
+  // además son las mismas parejas; con otras puede ser un segundo partido de
+  // verdad (un sábado rotando compañeros): se avisa y se deja guardar.
+  const duplicate = editing ? undefined : duplicateMatch(matches, date, chosen)
+  const repeated =
+    duplicate !== undefined && samePairs(duplicate, [slots[0] ?? '', slots[1] ?? ''], [slots[2] ?? '', slots[3] ?? ''])
+
   const problem =
     chosen.length < 4
       ? 'Elegí los 4 jugadores'
       : new Set(chosen).size < 4
         ? 'Hay un jugador repetido'
-        : (scoreProblem(sets) ??
-          (!date ? 'Falta la fecha' : date > today ? 'La fecha no puede ser futura' : null))
-  const warning = problem ? null : scoreWarning(sets)
+        : repeated
+          ? `Ese partido del ${fmtDay(date)} ya está cargado`
+          : (scoreProblem(sets) ??
+            (!date ? 'Falta la fecha' : date > today ? 'La fecha no puede ser futura' : null))
+  const warning = problem
+    ? null
+    : duplicate
+      ? `Ya hay un partido del ${fmtDay(date)} con estos 4 y otras parejas`
+      : scoreWarning(sets)
 
   // Intercambiar: rota los compañeros (pasa por las 3 formas de armar parejas)
   const rotate = () => setSlots(([a1, a2, b1, b2]) => [a1, b1, b2, a2])
+
+  /** el próximo lugar libre después de `from` (así se eligen los 4 de corrido) */
+  const nextEmpty = (from: number, s: Slots) => [1, 2, 3, 4].map((k) => (from + k) % 4).find((i) => s[i] === null) ?? null
 
   const choose = (pid: string) => {
     if (picking === null) return
     const next = slots.map((s, i) => (i === picking ? pid : s)) as Slots
     setSlots(next)
-    // sigue con el próximo lugar libre (así se eligen los 4 de corrido)
-    const order = [1, 2, 3, 4].map((k) => (picking + k) % 4)
-    const empty = order.find((i) => next[i] === null)
-    setPicking(empty ?? null)
+    setPicking(nextEmpty(picking, next))
+  }
+
+  // "+ Nuevo" (un invitado sin salir de acá). addPlayer reusa a quien ya tiene
+  // ese nombre (sin tildes ni mayúsculas), así que puede devolver a alguien
+  // que ya está en este partido: se avisa en vez de ponerlo dos veces.
+  // `at` es el lugar que estaba elegido al tocar "Agregar": el alta tarda un
+  // momento y mientras tanto pudo cambiar.
+  const placeNew = (at: number, pid: string) => {
+    if (slots.includes(pid)) {
+      show(`${names[pid] ?? 'Ese jugador'} ya está en este partido`)
+      return
+    }
+    setSlots((prev) => (prev.includes(pid) ? prev : (prev.map((s, i) => (i === at ? pid : s)) as Slots)))
+    setPicking((cur) => (cur === at ? nextEmpty(at, slots.map((s, i) => (i === at ? pid : s)) as Slots) : cur))
   }
 
   const clearSlot = () => {
@@ -345,6 +394,7 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
                 name={pid ? (names[pid] ?? '?') : ''}
                 me={pid !== null && pid === myPlayerId}
                 label={label}
+                locked={locked}
                 onClick={() => setPicking(i)}
               />
             )
@@ -361,39 +411,54 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
       {/* todos los bloques con rótulo de sección; la fecha es una fila (el selector nativo va encima, invisible) */}
       <Section title="Fecha">
         <Card flush>
-          <label className="list-row list-row--tap rank-date">
-            <span className="list-row__main">
-              <span className="list-row__title">
-                {!date ? 'Elegir fecha' : date === today ? `Hoy · ${fmtDay(date)}` : fmtDay(date)}
+          {locked ? (
+            // partido de una noche: el día es el de la noche (fila quieta, sin flecha)
+            <div className="list-row">
+              <span className="list-row__main">
+                <span className="list-row__title">{fmtDay(date)}</span>
               </span>
-            </span>
-            <ChevronRight size={18} strokeWidth={1.75} className="list-row__chevron" aria-hidden />
-            <input
-              className="rank-date__input"
-              type="date"
-              aria-label="Fecha del partido"
-              value={date}
-              max={today}
-              onChange={(e) => setDate(e.target.value)}
-              onClick={(e) => {
-                try {
-                  e.currentTarget.showPicker?.()
-                } catch {
-                  /* picker nativo */
-                }
-              }}
-            />
-          </label>
+            </div>
+          ) : (
+            <label className="list-row list-row--tap rank-date">
+              <span className="list-row__main">
+                <span className="list-row__title">
+                  {!date ? 'Elegir fecha' : date === today ? `Hoy · ${fmtDay(date)}` : fmtDay(date)}
+                </span>
+              </span>
+              <ChevronRight size={18} strokeWidth={1.75} className="list-row__chevron" aria-hidden />
+              <input
+                className="rank-date__input"
+                type="date"
+                aria-label="Fecha del partido"
+                value={date}
+                max={today}
+                onChange={(e) => setDate(e.target.value)}
+                onClick={(e) => {
+                  try {
+                    e.currentTarget.showPicker?.()
+                  } catch {
+                    /* picker nativo */
+                  }
+                }}
+              />
+            </label>
+          )}
         </Card>
       </Section>
 
       <Section
         title="Jugadores"
         action={
-          chosen.length === 4 && (
-            <Button variant="tertiary" size="sm" onClick={rotate}>
-              Cambiar parejas
+          night ? (
+            <Button variant="tertiary" size="sm" onClick={() => navigate(`/fecha/${night.date}`)}>
+              Ver la fecha
             </Button>
+          ) : (
+            chosen.length === 4 && (
+              <Button variant="tertiary" size="sm" onClick={rotate}>
+                Cambiar parejas
+              </Button>
+            )
           )
         }
       >
@@ -406,6 +471,10 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
               <span className="rank-vs__line" />
             </div>
             {pair('b')}
+            {/* por qué no se pueden tocar (y dónde sí): la noche es la que sabe quién jugó */}
+            {locked && (
+              <p className="t-footnote">Para cambiar quiénes jugaron o las parejas, corregí la noche en Registro.</p>
+            )}
           </div>
         </Card>
       </Section>
@@ -445,6 +514,12 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
         <Button variant="primary" size="lg" block disabled={problem !== null} loading={busy} onClick={save}>
           Guardar
         </Button>
+        {/* ya está cargado: la salida es ir a ese partido (ahí se corrige o se borra) */}
+        {duplicate && (
+          <Button variant="tertiary" block onClick={() => navigate(`/partido/${duplicate.id}`)}>
+            Ver el partido cargado
+          </Button>
+        )}
         {editing && (
           <Button variant="danger" block onClick={() => setConfirmDelete(true)}>
             Borrar partido
@@ -477,6 +552,10 @@ function PartidoForm({ id, onAnother }: { id: string; onAnother: () => void }) {
           ) : (
             <p className="t-subhead t-center">No quedan jugadores para elegir.</p>
           )}
+          {/* un invitado que no está en la lista: se crea acá mismo, sin ir a Perfil › Jugadores */}
+          <div className="chips">
+            <NewPlayerChip key={picking} onAdded={(pid) => placeNew(picking, pid)} />
+          </div>
         </Sheet>
       )}
 

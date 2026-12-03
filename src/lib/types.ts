@@ -109,8 +109,8 @@ export type EventStatus = 'abierta' | 'confirmada' | 'jugada' | 'cancelada'
 export type Pair = [string, string]
 
 // Qué pasó con el turno del club cuando la fecha no se jugó en el abono:
-// a_favor = queda a favor del mes siguiente (o de un partido extra)
-// perdido = se pagó y se perdió (lo absorben las otras noches del mes)
+// a_favor = el turno no se gastó: sigue en el pozo para otra noche
+// perdido = se pagó y se perdió (lo absorben los abonados por igual)
 export type TurnoOutcome = 'a_favor' | 'perdido'
 
 export type PadelEvent = {

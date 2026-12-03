@@ -8,7 +8,15 @@ import type {
   SetScore,
   Signup,
 } from '../lib/types'
-import type { EventPatch, GroupData, GroupInfo, Store } from './store'
+import {
+  applyPlayerChanges,
+  playerChanges,
+  type EventPatch,
+  type GroupData,
+  type GroupInfo,
+  type PlayerField,
+  type Store,
+} from './store'
 
 // Filas tal como viven en Postgres (ver supabase/schema-v2..v4.sql)
 type PlayerRow = {
@@ -139,6 +147,9 @@ export class SupabaseStore implements Store {
   private hasV9 = false
   // schema-v10 aplicado (foto de perfil): se detecta igual, por la columna
   private hasV10 = false
+  // los jugadores como vinieron en la última lectura (más lo que este
+  // dispositivo guardó después): contra esto savePlayer decide qué cambió
+  private known = new Map<string, Player>()
 
   constructor(client: SupabaseClient) {
     this.client = client
@@ -223,17 +234,25 @@ export class SupabaseStore implements Store {
     const voteRows = votes.error
       ? []
       : ((votes.data ?? []) as { event_id: string; player_id: string; avg: number; votes: number }[])
+    const loadedPlayers: Player[] = (players.data as PlayerRow[]).map((r) => ({
+      id: r.id,
+      name: r.name,
+      active: r.active,
+      createdAt: r.created_at,
+      claimedBy: r.claimed_by ?? undefined,
+      claimedUsers: r.claimed_users ?? undefined,
+      email: r.email ?? undefined,
+      photoUrl: r.photo_url ?? undefined,
+    }))
+    // Lo que este dispositivo ya conocía y no vino se conserva: una lectura
+    // que salió justo antes de crear a un jugador no lo trae, y sin él el
+    // próximo cambio (renombrarlo, su foto) intentaba crearlo de nuevo y
+    // fallaba. Si de verdad lo borraron, el update avisa "ya no existe".
+    const known = new Map(loadedPlayers.map((p) => [p.id, p]))
+    for (const [id, p] of this.known) if (!known.has(id)) known.set(id, p)
+    this.known = known
     return {
-      players: (players.data as PlayerRow[]).map((r) => ({
-        id: r.id,
-        name: r.name,
-        active: r.active,
-        createdAt: r.created_at,
-        claimedBy: r.claimed_by ?? undefined,
-        claimedUsers: r.claimed_users ?? undefined,
-        email: r.email ?? undefined,
-        photoUrl: r.photo_url ?? undefined,
-      })),
+      players: loadedPlayers,
       matches: (matches.data as MatchRow[]).map((r) => ({
         id: r.id,
         date: r.date,
@@ -314,18 +333,50 @@ export class SupabaseStore implements Store {
     }))
   }
 
-  async savePlayer(p: Player, groupId: string) {
-    const { error } = await this.client.from('players').upsert({
-      id: p.id,
-      group_id: groupId,
-      name: p.name,
-      active: p.active,
-      created_at: p.createdAt,
-      claimed_by: p.claimedBy ?? null,
-      email: p.email ?? null,
-      ...(this.hasV10 ? { photo_url: p.photoUrl ?? null } : {}),
-    })
+  // Nunca un upsert de la fila entera: la copia de este celular puede ser vieja
+  // y pisaría el email y el vínculo (claimed_by) de alguien que se registró
+  // recién desde otro. Jugador nuevo = insert; uno que ya existe = update de
+  // las columnas que cambian, y de ninguna otra (ver playerChanges).
+  async savePlayer(p: Player, groupId: string, changed?: readonly PlayerField[]) {
+    const prev = this.known.get(p.id)
+    if (!prev) {
+      // no vino en la última lectura: lo está creando este dispositivo (su id
+      // es nuevo). Si el id ya existiera, el insert falla en vez de pisarlo.
+      const { error } = await this.client.from('players').insert({
+        id: p.id,
+        group_id: groupId,
+        name: p.name,
+        active: p.active,
+        created_at: p.createdAt,
+        ...(p.email ? { email: p.email } : {}),
+        ...(this.hasV10 && p.photoUrl ? { photo_url: p.photoUrl } : {}),
+      })
+      if (error) throw new Error(error.message)
+      this.known.set(p.id, {
+        id: p.id,
+        name: p.name,
+        active: p.active,
+        createdAt: p.createdAt,
+        email: p.email || undefined,
+        photoUrl: this.hasV10 ? p.photoUrl : undefined,
+      })
+      return
+    }
+    // sin v10 la columna de la foto no existe (igual que antes: no se manda)
+    const fields = playerChanges(prev, p, changed).filter((f) => f !== 'photoUrl' || this.hasV10)
+    if (fields.length === 0) return
+    const row: Record<string, unknown> = {}
+    for (const f of fields) {
+      if (f === 'name') row.name = p.name
+      else if (f === 'active') row.active = p.active
+      else if (f === 'photoUrl') row.photo_url = p.photoUrl ?? null
+      else row.email = p.email || null
+    }
+    const { data, error } = await this.client.from('players').update(row).eq('id', p.id).select('id')
     if (error) throw new Error(error.message)
+    // sin filas = lo borraron desde otro dispositivo: antes el upsert lo "revivía" sin cuenta
+    if (!data || data.length === 0) throw new Error('el jugador ya no existe')
+    this.known.set(p.id, applyPlayerChanges(prev, p, fields))
   }
 
   async uploadPlayerPhoto(playerId: string, photo: Blob) {

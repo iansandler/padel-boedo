@@ -1,10 +1,10 @@
 import { TriangleAlert, WifiOff } from 'lucide-react'
-import { Component, useEffect, useMemo, type ReactNode } from 'react'
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { BottomNav } from './components/BottomNav'
 import { UpdatePill } from './components/UpdatePill'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { DataProvider, useData } from './context/DataContext'
+import { DataProvider, ME_KEY, useData } from './context/DataContext'
 import { AccesoPage } from './pages/AccesoPage'
 import { ArmarPage } from './pages/ArmarPage'
 import { FechaPage } from './pages/FechaPage'
@@ -52,9 +52,49 @@ function LoadingScreen() {
   )
 }
 
+/** quién sos según este dispositivo (lo guarda DataContext.registerMember al entrar) */
+function rememberedMe(): { playerId: string; email: string } | null {
+  try {
+    const me = JSON.parse(localStorage.getItem(ME_KEY) ?? 'null') as { playerId?: string; email?: string } | null
+    return me?.playerId && me.email ? { playerId: me.playerId, email: me.email } : null
+  } catch {
+    return null // sin storage o dato roto: no hay nada que recordar
+  }
+}
+
+// tope de la espera: ni un pedido colgado ni datos que lleguen sin el vínculo dejan una carga eterna
+const RELINK_GIVE_UP_MS = 10_000
+
+/**
+ * ¿La app se está re-vinculando sola? Cuando la sesión perdió el vínculo con
+ * su jugador y este dispositivo recuerda quién sos, DataContext lo re-vincula
+ * en silencio; pero mientras tanto se veía "¿Quién sos?" y se podía tocar
+ * (elegir otro nombre ahí mueve la sesión a ese jugador). DataContext no avisa
+ * cuándo termina ese intento ni si falló, así que acá se hace el mismo pedido
+ * (no cambia nada repetirlo: mismo jugador, mismo email) y se espera:
+ * mientras devuelve true va la pantalla de carga; si falla, "¿Quién sos?".
+ */
+function useSilentRelink(needed: boolean): boolean {
+  const { registerMember } = useData()
+  const [settled, setSettled] = useState(false)
+  const started = useRef(false)
+  const me = useMemo(() => (needed && !settled ? rememberedMe() : null), [needed, settled])
+  useEffect(() => {
+    if (!me || started.current) return
+    started.current = true
+    const giveUp = () => setSettled(true)
+    window.setTimeout(giveUp, RELINK_GIVE_UP_MS)
+    // si vincula, DataContext recarga y con los datos nuevos deja de hacer falta;
+    // si no se pudo (el jugador ya no existe, cambió el email, sin red): a elegir a mano
+    registerMember(null, me.playerId, me.email).catch(giveUp)
+  }, [me, registerMember])
+  return me !== null
+}
+
 function Shell() {
   const { ready, hasSession, authError } = useAuth()
   const { group, groupsLoading, loading, needsRegistration, needsPlayerLink, error, players } = useData()
+  const relinking = useSilentRelink(needsPlayerLink)
   // fotos de perfil: cada <Avatar id /> las toma de acá
   const photos = useMemo(
     () => Object.fromEntries(players.filter((p) => p.photoUrl).map((p) => [p.id, p.photoUrl as string])),
@@ -84,6 +124,9 @@ function Shell() {
       </main>
     )
   }
+
+  // re-vinculándose sola: "¿Quién sos?" no se muestra (ni se puede tocar) hasta saber si hizo falta
+  if (relinking && !isPublic) return <LoadingScreen />
 
   // sin registrar, o con la sesión desvinculada de su jugador (entró desde
   // otro dispositivo): en ambos casos, "¿Quién sos?"

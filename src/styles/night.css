@@ -95,9 +95,13 @@
   background: var(--surface-3);
 }
 
+/* lugar libre: es un botón (agrega a alguien a la lista); el primero lo dice */
 .slot--empty {
-  cursor: default;
   color: var(--text-3);
+}
+
+.slot--add {
+  color: var(--text-2);
 }
 
 .slot__name {

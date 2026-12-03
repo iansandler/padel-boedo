@@ -95,17 +95,17 @@ describe('mensajes para el grupo', () => {
   })
 
   it('no se juega, otro día y partido extra', () => {
-    expect(suspendMessage({ day: '2026-10-15', aFavor: true, amount: 72000, nextMonth: 'noviembre' })).toBe(
-      'Jueves 15/10: no se juega.\nEl turno queda a favor: $72.000 menos en noviembre.',
+    expect(suspendMessage({ day: '2026-10-15', aFavor: true })).toBe(
+      'Jueves 15/10: no se juega.\nEl turno no se pierde: queda para el próximo jueves.',
     )
-    expect(suspendMessage({ day: '2026-10-15', aFavor: false, amount: 0, nextMonth: 'noviembre' })).toContain(
+    expect(suspendMessage({ day: '2026-10-15', aFavor: false })).toContain(
       'El turno se pierde.',
     )
     expect(movedMessage({ from: '2026-10-15', to: '2026-10-16', slotDate: '2026-10-15', names: ['A', 'B'], base })).toContain(
       'El jueves 15/10 pasa al viernes 16/10.',
     )
     expect(recoveryMessage({ date: '2026-10-24', sourceDay: '2026-10-08', base })).toContain(
-      'Partido extra el sábado 24/10, con el turno a favor del 8/10',
+      'Partido extra el sábado 24/10, con el turno que quedó del 8/10',
     )
   })
 })

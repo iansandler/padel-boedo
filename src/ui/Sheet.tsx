@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { IconButton } from './Button'
 
 // Panel que sube desde abajo, sobre <dialog> nativo: foco atrapado, Escape
-// y tocar afuera cierran. Se monta solo cuando está abierto, en un portal en
+// y tocar afuera cierran (salvo keepOpen: un panel con un borrador cargado
+// se cierra solo con la X). Se monta solo cuando está abierto, en un portal en
 // <body>: si la tarjeta que lo abrió cambia de lugar, el panel no se mueve
 // (mover un <dialog> lo saca de la capa superior y queda tapado).
 
@@ -16,12 +17,17 @@ type SheetProps = {
   ariaLabel?: string
   children: ReactNode
   footer?: ReactNode
+  /** hay un borrador cargado: rozar el fondo o Escape no lo cierran (se
+   *  perdería todo lo escrito). Solo la X, que es un gesto deliberado. */
+  keepOpen?: boolean
 }
 
-export function Sheet({ open, onClose, title, ariaLabel, children, footer }: SheetProps) {
+export function Sheet({ open, onClose, title, ariaLabel, children, footer, keepOpen = false }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const keepOpenRef = useRef(keepOpen)
+  keepOpenRef.current = keepOpen
 
   useEffect(() => {
     const dialog = ref.current
@@ -49,17 +55,29 @@ export function Sheet({ open, onClose, title, ariaLabel, children, footer }: She
     if (!dialog) return
     const onCancel = (e: Event) => {
       e.preventDefault()
-      onCloseRef.current()
+      if (!keepOpenRef.current) onCloseRef.current()
     }
     // tocar el fondo (el propio <dialog>, fuera del contenido) cierra
     const onClick = (e: MouseEvent) => {
-      if (e.target === dialog) onCloseRef.current()
+      if (e.target === dialog && !keepOpenRef.current) onCloseRef.current()
+    }
+    // El navegador puede cerrar el <dialog> por su cuenta sin pasar por
+    // "cancel" (Chrome deja frenar el cierre una sola vez: el segundo Escape o
+    // "atrás" de Android lo cierra igual). React no se enteraba y el panel
+    // desaparecía hasta el próximo dibujo. Con un borrador se vuelve a
+    // mostrar; sin borrador, se cierra de verdad.
+    const onNativeClose = () => {
+      if (dialog.open || !dialog.isConnected) return // ya se volvió a mostrar, o lo cerró React
+      if (keepOpenRef.current) dialog.showModal()
+      else onCloseRef.current()
     }
     dialog.addEventListener('cancel', onCancel)
     dialog.addEventListener('click', onClick)
+    dialog.addEventListener('close', onNativeClose)
     return () => {
       dialog.removeEventListener('cancel', onCancel)
       dialog.removeEventListener('click', onClick)
+      dialog.removeEventListener('close', onNativeClose)
     }
   }, [open])
 

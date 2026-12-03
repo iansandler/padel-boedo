@@ -8,7 +8,16 @@ import {
   type Player,
   type Signup,
 } from '../lib/types'
-import { applyEventPatch, type EventPatch, type GroupData, type GroupInfo, type Store } from './store'
+import {
+  applyEventPatch,
+  applyPlayerChanges,
+  playerChanges,
+  type EventPatch,
+  type GroupData,
+  type GroupInfo,
+  type PlayerField,
+  type Store,
+} from './store'
 
 const KEY = 'padel-parejo-data-v3'
 export const IS_DEMO = import.meta.env.VITE_DEMO === '1' || import.meta.env.MODE === 'demo'
@@ -172,8 +181,18 @@ export class LocalStore implements Store {
     else list.push(item)
   }
 
-  async savePlayer(p: Player) {
-    this.mutate((d) => this.upsert(d.players, p))
+  // misma regla que en Supabase: lo guardado manda sobre el vínculo con la
+  // cuenta (claimedBy) y el email; de `p` solo se toma lo que cambia
+  async savePlayer(p: Player, _groupId?: string, changed?: readonly PlayerField[]) {
+    this.mutate((d) => {
+      const i = d.players.findIndex((x) => x.id === p.id)
+      if (i < 0) {
+        d.players.push({ id: p.id, name: p.name, active: p.active, createdAt: p.createdAt, email: p.email, photoUrl: p.photoUrl })
+        return
+      }
+      const stored = d.players[i]
+      d.players[i] = applyPlayerChanges(stored, p, playerChanges(stored, p, changed))
+    })
   }
 
   async uploadPlayerPhoto(_playerId: string, photo: globalThis.Blob) {

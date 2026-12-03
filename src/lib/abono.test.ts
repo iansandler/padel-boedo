@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  abonoNightsInMonth,
-  aporteSugerido,
-  balances,
-  buildConsumos,
-  nightCost,
-  newPayment,
-  poolStatus,
-} from './money'
 import { computeLineup, dayTierOf, mondayOf } from './priority'
-import type { AbonoMonth, LedgerEntry, PadelEvent, Pair, Signup } from './types'
+import type { PadelEvent, Pair, Signup } from './types'
 
 // ---------- helpers ----------
 
@@ -302,90 +293,4 @@ describe('modo parejas fijas', () => {
   })
 })
 
-// ---------- cuenta corriente (modelo confirmado por el grupo: intacto) ----------
-
-describe('cuenta corriente', () => {
-  const SEPT = ['2026-09-03', '2026-09-10', '2026-09-17', '2026-09-24']
-  const ABONADOS = P8
-  const COST = 100000
-
-  function mkMonth(month: string, memberIds = ABONADOS, cost = COST): AbonoMonth {
-    return { id: nid(), month, cost, memberIds, pairs: [] }
-  }
-
-  it('los cargos de una noche suman exactamente el costo de la noche', () => {
-    const events = SEPT.map((d) => mkEvent(d))
-    const m = mkMonth('2026-09')
-    const cost = nightCost(events[0], m, events)
-    expect(cost).toBe(25000)
-    const consumos = buildConsumos(events[0], ['p0', 'p1', 'p2', 'p3'], cost, '2026-09-03T23:00:00Z')
-    const total = consumos.reduce((a, c) => a + c.amount, 0)
-    expect(Math.abs(total + 25000)).toBeLessThan(0.05)
-  })
-
-  it('la regla del grupo: "quien jugó 2 paga 2" — el aporte del mes siguiente es exactamente lo consumido', () => {
-    const events = SEPT.map((d) => mkEvent(d, { status: 'jugada' }))
-    const m = mkMonth('2026-09')
-    const ledger: LedgerEntry[] = []
-    // todos aportan su cuota al inicio (100000/8 = 12500)
-    for (const pid of ABONADOS) ledger.push(newPayment(pid, 12500, '2026-09', '2026-09-01', '2026-09-01T10:00:00Z'))
-    // p0 juega 2 noches, p1 juega 1, p7 ninguna
-    const nights = [
-      ['p0', 'p1', 'p2', 'p3'],
-      ['p0', 'p2', 'p4', 'p5'],
-      ['p3', 'p4', 'p5', 'p6'],
-      ['p2', 'p3', 'p6', 'g1'],
-    ]
-    events.forEach((e, i) => ledger.push(...buildConsumos(e, nights[i], nightCost(e, m, events), e.date + 'T23:00:00Z')))
-
-    const bal = balances(ledger)
-    const oct = mkMonth('2026-10', ABONADOS, 100000) // mismo costo
-    const aportes = aporteSugerido(oct, bal)
-    // quien jugó 2 paga 2 noches de su parte (2 × 6250), quien jugó 1 paga 1, quien jugó 0 paga 0
-    expect(aportes['p0']).toBeCloseTo(2 * 6250, 1)
-    expect(aportes['p1']).toBeCloseTo(1 * 6250, 1)
-    expect(aportes['p7']).toBeCloseTo(0, 1)
-  })
-
-  it('el invitado paga su noche y queda a cuenta del pozo', () => {
-    const events = SEPT.map((d) => mkEvent(d, { status: 'jugada' }))
-    const m = mkMonth('2026-09')
-    const ledger: LedgerEntry[] = [
-      ...buildConsumos(events[0], ['p0', 'p1', 'p2', 'g1'], nightCost(events[0], m, events), 'x'),
-      newPayment('g1', 6250, '2026-09', '2026-09-03', '2026-09-03T23:30:00Z'),
-    ]
-    expect(balances(ledger)['g1']).toBe(0)
-    expect(poolStatus('2026-09', m, ledger).cobrado).toBe(6250)
-  })
-
-  it('el aporte sugerido nunca es negativo', () => {
-    const m = mkMonth('2026-10', ['p0', 'p1'], 10000)
-    const aportes = aporteSugerido(m, { p0: 999999, p1: 0 })
-    expect(aportes['p0']).toBe(0)
-    expect(aportes['p1']).toBe(5000)
-  })
-
-  it('las noches canceladas no cuentan para el costo por noche', () => {
-    const events = SEPT.map((d, i) => mkEvent(d, { status: i === 3 ? 'cancelada' : 'abierta' }))
-    expect(abonoNightsInMonth(events, '2026-09')).toBe(3)
-    const m = mkMonth('2026-09')
-    expect(nightCost(events[0], m, events)).toBeCloseTo(100000 / 3, 1)
-  })
-})
-
-describe('penalización por bajarse: ¿te reemplazaron?', () => {
-  it('si la noche terminó corta por un faltazo, el que se bajó con tiempo no paga', () => {
-    // p0 se bajó el martes y entró p4; el jueves p3 no vino → jugaron 3
-    const e1 = mkEvent(J1, { status: 'jugada' })
-    const h1 = [
-      mkSignup(e1.id, 'p0', '2026-08-31T10:00:00', { status: 'baja', cancelledAt: '2026-09-01T15:00:00' }),
-      ...['p1', 'p2', 'p4'].map((p) => mkSignup(e1.id, p, '2026-08-31T10:00:00', { status: 'jugo' })),
-      mkSignup(e1.id, 'p3', '2026-08-31T10:00:00', { status: 'no_show' }),
-    ]
-    const e2 = mkEvent(J2)
-    const s2 = [mkSignup(e2.id, 'p0', '2026-09-07T10:00:00'), mkSignup(e2.id, 'p3', '2026-09-07T10:01:00')]
-    const { scores } = lineupFor(e2, s2, [{ event: e1, signups: h1 }])
-    expect(scores['p0'].penalty).toBe(0)
-    expect(scores['p3'].penalty).toBe(4)
-  })
-})
+// La plata (pozo de turnos) se prueba en pozo.test.ts.

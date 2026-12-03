@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { useData } from '../../context/DataContext'
-import { fmtDayShort, monthName } from '../../lib/format'
-import { addDays, hourAR, shiftMonth } from '../../lib/dates'
-import { turnPrice } from '../../lib/money'
+import { fmtDayShort } from '../../lib/format'
+import { addDays, hourAR } from '../../lib/dates'
+import { nightPrice } from '../../lib/pozo'
 import { movedMessage, recoveryMessage, shareText, suspendMessage } from '../../lib/share'
-import { monthOf } from '../../lib/types'
 import { useAction } from '../../lib/useAction'
 import { Button, Field, Option, Options, Sheet, useToast } from '../../ui'
 import type { NightInfo } from './useNight'
@@ -15,7 +14,7 @@ import type { NightInfo } from './useNight'
 // WhatsApp y no hay notificaciones, el mensaje ES el aviso. Compartir no
 // está acá: es el ícono al lado del ⋯, en todas las fases.
 
-export type NightMenuAction = 'result' | 'marks' | 'other-court'
+export type NightMenuAction = 'result' | 'marks' | 'other-court' | 'add'
 
 type Step = 'menu' | 'suspend' | 'move' | 'recover' | 'reopen'
 
@@ -24,21 +23,27 @@ export function NightMenuSheet({
   open,
   onClose,
   onPick,
+  startStep = 'menu',
 }: {
   night: NightInfo
   open: boolean
   onClose: () => void
   onPick: (a: NightMenuAction) => void
+  /** abrir directo en un paso (la tarjeta de una noche que se cerró sola ofrece "No se jugó") */
+  startStep?: 'menu' | 'suspend'
 }) {
   const data = useData()
   const { show } = useToast()
   const { run, busy } = useAction()
-  const [step, setStep] = useState<Step>('menu')
+  const [step, setStep] = useState<Step>(startStep)
   const [date, setDate] = useState('')
   const { event, phase } = night
-  const nextMonth = monthName(shiftMonth(monthOf(event.date), 1))
   const hasRecovery = data.events.some((e) => e.recovers === event.id && e.status !== 'cancelada')
   const canRecover = event.kind === 'abono' && (event.turno === 'a_favor' || (event.venue && event.turno !== 'perdido')) && !hasRecovery
+
+  // ¿esta fecha tiene (o usó) un turno pago del pozo?
+  const hasTurn =
+    event.kind === 'abono' && nightPrice({ ...event, status: 'jugada', venue: undefined, turno: undefined }, data.money) > 0
 
   const close = () => {
     setStep('menu')
@@ -64,34 +69,42 @@ export function NightMenuSheet({
   })
 
   const suspend = (aFavor: boolean) => {
-    // el turno a favor vale lo que un turno del mes (solo las fechas del abono tienen turno)
-    const amount = event.kind === 'abono' ? turnPrice(monthOf(event.date), data.abonoMonths, data.events) : 0
-    const text = suspendMessage({ day: night.day, aFavor, amount, nextMonth })
+    const text = suspendMessage({ day: night.day, aFavor })
     return run(
       async () => {
         await data.resolveNight(event, { kind: 'suspendida', aFavor })
         close()
       },
-      withNotice(aFavor ? 'Suspendida · turno a favor' : 'Suspendida', text),
+      withNotice(aFavor ? 'Suspendida · el turno no se pierde' : 'Suspendida', text),
     )
   }
 
   let title = fmtDayShort(night.day)
   let body: ReactNode
   if (step === 'suspend') {
-    title = 'No se juega'
-    // lo que importa es si el club cobra el turno
-    body = (
+    // una noche que ya pasó (cerrada por error o sola): no se jugó
+    title = phase === 'jugada' || phase === 'por_cargar' ? 'No se jugó' : 'No se juega'
+    // lo que importa es si el club cobra el turno… si esta fecha tenía uno pago
+    body = !hasTurn ? (
+      <Options>
+        <Option
+          title={phase === 'jugada' || phase === 'por_cargar' ? 'No se jugó' : 'No se juega'}
+          subtitle="Esta fecha no tenía turno pago: no se pierde nada"
+          disabled={busy}
+          onClick={() => suspend(true)}
+        />
+      </Options>
+    ) : (
       <Options>
         <Option
           title="El club no lo cobra"
-          subtitle={`Queda a favor: se descuenta en ${nextMonth} (o se usa en otro partido)`}
+          subtitle="El turno no se pierde: lo usa el próximo jueves que se juegue"
           disabled={busy}
           onClick={() => suspend(true)}
         />
         <Option
           title="El club lo cobra igual"
-          subtitle="Se reparte entre las otras noches del mes"
+          subtitle="El turno se pierde: lo absorben los abonados por igual"
           danger
           disabled={busy}
           onClick={() => suspend(false)}
@@ -112,7 +125,7 @@ export function NightMenuSheet({
           />
         </Field>
         <div className="t-footnote">
-          {step === 'move' ? 'Se mantienen los anotados y el turno.' : 'Usa el turno a favor: ya está pago.'}
+          {step === 'move' ? 'Se mantienen los anotados y el turno.' : 'Usa un turno del pozo: ya está pago.'}
         </div>
         <Button
           variant="primary"
@@ -153,7 +166,10 @@ export function NightMenuSheet({
     title = '¿Reabrir la fecha?'
     body = (
       <div className="stack">
-        <div className="t-subhead">Vuelve a estar abierta, con los mismos anotados.</div>
+        <div className="t-subhead">
+          Vuelve a estar abierta, con los mismos anotados.
+          {night.matches.length > 0 && ' El resultado cargado no se borra.'}
+        </div>
         <Button
           variant="danger"
           block
@@ -173,6 +189,13 @@ export function NightMenuSheet({
     const upcoming = phase === 'proxima' || phase === 'abierta' || phase === 'hoy'
     body = (
       <Options>
+        {/* con la lista completa no queda un lugar "Agregar" en la tarjeta: se entra por acá (va a la espera).
+            En una noche que ya pasó, solo si quedan lugares: con los 4 completos, anotar a un abonado
+            lo metía por prioridad en el lugar de un invitado que sí jugó (ahí el reemplazo se
+            dice en "Cargar resultado" o "Solo marcar quiénes jugaron", que preguntan por el que salió) */}
+        {(phase === 'abierta' || phase === 'hoy' || (phase === 'por_cargar' && night.lineup.cupo.length < event.cupos)) && (
+          <Option title="Anotar a alguien" subtitle="Un invitado, o alguien que no abre la app" onClick={() => pick('add')} />
+        )}
         {phase === 'hoy' && (
           <>
             {/* desde las 18: antes, cargarlo por error cierra la fecha para todos */}
@@ -192,7 +215,8 @@ export function NightMenuSheet({
           <>
             <Option title="Editar resultado" onClick={() => pick('result')} />
             <Option title="Editar quiénes jugaron" onClick={() => pick('marks')} />
-            <Option title="No se jugó" subtitle="Se cerró por error" onClick={() => setStep('suspend')} />
+            <Option title="Reabrir la fecha" subtitle="Se cerró por error: vuelve la lista" onClick={() => setStep('reopen')} />
+            <Option title="No se jugó" subtitle="Lluvia, feriado…" onClick={() => setStep('suspend')} />
           </>
         )}
         {upcoming && (

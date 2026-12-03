@@ -1,8 +1,9 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { ME_KEY, useData } from '../context/DataContext'
-import { addDays, monthAR, todayAR } from '../lib/dates'
-import { money, monthName } from '../lib/format'
+import { addDays, todayAR } from '../lib/dates'
+import { money } from '../lib/format'
+import { sameName } from '../lib/names'
 import { nextNight } from '../lib/night'
 import { AVAILABILITY, availabilityOf, windowNights } from '../lib/priority'
 import type { PadelEvent, Player, Signup } from '../lib/types'
@@ -27,7 +28,7 @@ import { IS_DEMO, resetDemo } from '../store/local'
 import { PhotoPicker } from './perfil/PhotoPicker'
 import { useFocusOnOpen } from './perfil/useFocusOnOpen'
 import { positions, rankedPlayers } from './ranking/stats'
-import { defaultMonth, monthStatus, signedMoney, usePlataModel, type MonthStatus } from './plata/model'
+import { signedMoney, usePlata } from './plata/usePlata'
 import '../styles/perfil.css'
 
 // índice = Date.getDay() (0 = domingo)
@@ -46,20 +47,16 @@ const THEME_OPTIONS: { value: ThemePref; label: string }[] = [
 
 type Cupos = (typeof CUPOS_OPTIONS)[number]['value']
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
 // lo mismo que dice "Tu cuenta" en Plata, en una línea
-function AccountTrailing({ status, balance }: { status: MonthStatus; balance: number }) {
-  if (status.kind === 'due')
+function AccountTrailing({ due, balance }: { due: number; balance: number }) {
+  if (due > 0)
     return (
       <span className="num">
-        {status.caption} <span className="t-strong">{money(status.amount)}</span>
+        Te toca poner <span className="t-strong">{money(due)}</span>
       </span>
     )
-  if (status.kind === 'paid') return <span>Al día</span>
-  if (status.kind === 'unset') return <span>Sin monto</span>
   const v = Math.round(balance)
-  if (v === 0) return <span>Al día</span>
+  if (Math.abs(v) < 100) return <span>Al día</span>
   return <span className={`num t-strong ${v > 0 ? 't-positive' : 't-negative'}`}>{signedMoney(v)}</span>
 }
 
@@ -75,7 +72,6 @@ export function PerfilPage() {
   const theme = useThemePref()
 
   const me = players.find((p) => p.id === myPlayerId)
-  const month = monthAR()
   const today = todayAR()
 
   // mi prioridad para la próxima fecha: jugaste/afuera salen del mismo cálculo
@@ -111,10 +107,8 @@ export function PerfilPage() {
   }, [players, computed.stats, myPlayerId])
   const myStats = myPlayerId ? computed.stats[myPlayerId] : undefined
 
-  // mi cuenta, igual que "Tu cuenta" en Plata: el mes del próximo jueves
-  const plataMonth = defaultMonth(events, today)
-  const plata = usePlataModel(plataMonth)
-  const account = myPlayerId ? monthStatus(plata, myPlayerId) : null
+  // mi cuenta, igual que "Tu cuenta" en Plata
+  const plata = usePlata()
 
   const abonoLabel =
     group?.abonoWeekday != null ? `${WEEKDAYS[group.abonoWeekday]} · ${group.abonoCupos} lugares` : 'Sin abono'
@@ -192,14 +186,13 @@ export function PerfilPage() {
         </Section>
       )}
 
-      {account && myPlayerId && (
+      {myPlayerId && (
         <Section title="Plata">
           <Card flush>
             <div className="list">
               <ListRow
                 title="Tu cuenta"
-                subtitle={plataMonth !== month ? cap(monthName(plataMonth)) : undefined}
-                trailing={<AccountTrailing status={account} balance={plata.balance(myPlayerId)} />}
+                trailing={<AccountTrailing due={plata.toPay(myPlayerId)} balance={plata.balance(myPlayerId)} />}
                 to="/plata"
                 chevron
               />
@@ -352,7 +345,8 @@ function RenameSheet({
   const inputRef = useFocusOnOpen<HTMLInputElement>(focusName)
   const clean = name.trim()
   const changed = clean.length > 0 && clean !== initial
-  const duplicate = changed && taken.some((t) => t.trim().toLowerCase() === clean.toLowerCase())
+  // la misma regla que usa "+ Nuevo" para reusar a alguien (sin tildes ni mayúsculas)
+  const duplicate = changed && taken.some((t) => sameName(t, clean))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -455,7 +449,7 @@ function AbonoSheet({
         </div>
       )}
 
-      <p className="t-footnote">El costo y los abonados se cargan en Plata.</p>
+      <p className="t-footnote">Los abonados y lo que se paga se cargan en Plata.</p>
     </Sheet>
   )
 }

@@ -1,8 +1,8 @@
 import { ChevronsUpDown } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useData, type NightCloseOptions } from '../../context/DataContext'
 import { money } from '../../lib/format'
-import { chargeMonth, nightCharge } from '../../lib/money'
+import { nightPrice } from '../../lib/pozo'
 import { defaultMarks, MARK_LABEL, playedFromMarks, type NightMark } from '../../lib/night'
 import { membersFor } from '../../lib/priority'
 import { monthOf, type PadelEvent } from '../../lib/types'
@@ -13,6 +13,8 @@ import type { NightInfo } from './useNight'
 
 // "Quiénes jugaron": cada uno marcado explícitamente. Arranca SIEMPRE de lo
 // guardado (corrección) o del cupo (primer cierre): nunca recalcula el cupo.
+// Al abrir relee del servidor (un teléfono que quedó atrás cerraría con una
+// lista vieja): lo que llega se suma debajo de lo que ya se tocó acá.
 
 export function MarksSheet({
   night,
@@ -28,8 +30,26 @@ export function MarksSheet({
   const data = useData()
   const { run, busy } = useAction()
   const { event, names } = night
-  const [initialMarks] = useState(() => defaultMarks(event, night.eventSignups, night.lineup.cupo))
-  const [marks, setMarks] = useState<Record<string, NightMark>>(initialMarks)
+  const { refresh } = data
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+  // lo guardado (o el cupo), siempre al día; encima, lo que se cambió en este panel
+  const initialMarks = defaultMarks(event, night.eventSignups, night.lineup.cupo)
+  const [edits, setEdits] = useState<Record<string, NightMark>>({})
+  // Con el resultado cargado (una cancha), quiénes jugaron lo dice el partido:
+  // cambiarlo acá dejaba a la prioridad y la plata diciendo una cosa y al
+  // ranking otra. Esos 4 quedan fijos en "Jugó" y nadie más puede pasar a
+  // "Jugó"; lo demás (cedió, faltó, avisó) se corrige como siempre. Para
+  // cambiar a un jugador está "Editar resultado", que mueve las dos cosas.
+  const inMatch = event.cupos === 4 ? night.matches.flatMap((m) => [...m.teamA, ...m.teamB]) : []
+  const locked = inMatch.length > 0
+  const marks: Record<string, NightMark> = {
+    ...initialMarks,
+    ...edits,
+    ...Object.fromEntries(inMatch.map((id) => [id, 'jugo' as const])),
+  }
+  const dirty = Object.keys(edits).length > 0
   const [adding, setAdding] = useState(false)
   const [otherCourt, setOtherCourt] = useState(startOtherCourt || Boolean(event.venue))
   const [venue, setVenue] = useState(event.venue ?? '')
@@ -48,14 +68,29 @@ export function MarksSheet({
   const extra = data.players
     .filter((p) => p.active && !(p.id in marks))
     .sort((a, b) => Number(pay.members.includes(b.id)) - Number(pay.members.includes(a.id)) || a.name.localeCompare(b.name))
-  const mark = (pid: string, m: NightMark) => setMarks((prev) => ({ ...prev, [pid]: m }))
+  const mark = (pid: string, m: NightMark) => setEdits((prev) => ({ ...prev, [pid]: m }))
 
-  // "Se bajó" solo si de verdad se bajó (y no desaparece al tocar otra opción).
-  // Los agregados acá no tienen inscripción: jugaron o no ("No estaba" los saca).
+  // "Se bajó" solo si de verdad se bajó o dejó su lugar (y no desaparece al
+  // tocar otra opción): un "Cedió" que en realidad no podía ir se corrige a
+  // "Se bajó" con la hora en que lo dejó (con reemplazo, ni suma ni resta).
+  // Los agregados acá no tienen inscripción: jugaron, quedaron afuera (estaban
+  // disponibles y su inscripción se perdió) o no ("No estaba" los saca).
   const optionsFor = (pid: string): NightMark[] => {
+    if (inMatch.includes(pid)) return ['jugo']
     const was = initialMarks[pid]
-    if (!was) return ['jugo', 'nada']
-    return ['jugo', 'afuera', 'cedio', 'aviso_antes', 'aviso_dia', 'no_show', was === 'baja' ? 'baja' : 'nada']
+    if (!was) return locked ? ['afuera', 'nada'] : ['jugo', 'afuera', 'nada']
+    const all: NightMark[] = [
+      'jugo',
+      'afuera',
+      'cedio',
+      ...(was === 'baja' || was === 'cedio' ? (['baja'] as const) : []),
+      'aviso_antes',
+      'aviso_dia',
+      'no_show',
+      ...(was === 'baja' ? [] : (['nada'] as const)),
+    ]
+    // con resultado, "Jugó" queda solo para quien ya figura así (para poder sacárselo)
+    return locked && was !== 'jugo' ? all.filter((m) => m !== 'jugo') : all
   }
 
   const save = () => {
@@ -75,6 +110,7 @@ export function MarksSheet({
       open={open}
       onClose={onClose}
       title="Quiénes jugaron"
+      keepOpen={dirty}
       footer={
         <>
           {played.length > 0 && played.length !== event.cupos && (
@@ -104,21 +140,26 @@ export function MarksSheet({
             </div>
           </div>
         )}
+        {locked && (
+          <div className="t-footnote">
+            Jugaron los del resultado cargado. Para cambiar a alguno, editá el resultado.
+          </div>
+        )}
         {adding ? (
           <div className="stack stack--sm">
-            <div className="t-footnote">¿Quién más jugó?</div>
+            <div className="t-footnote">{locked ? '¿Quién más quedó afuera?' : '¿Quién más jugó?'}</div>
             <div className="chips">
               {extra.map((p) => (
-                <Chip key={p.id} onClick={() => mark(p.id, 'jugo')}>
+                <Chip key={p.id} onClick={() => mark(p.id, locked ? 'afuera' : 'jugo')}>
                   {p.name}
                 </Chip>
               ))}
-              <NewPlayerChip onAdded={(id) => mark(id, 'jugo')} />
+              {!locked && <NewPlayerChip onAdded={(id) => mark(id, 'jugo')} />}
             </div>
           </div>
         ) : (
           <Button variant="subtle" onClick={() => setAdding(true)}>
-            Agregar a alguien que jugó
+            {locked ? 'Agregar a alguien que quedó afuera' : 'Agregar a alguien'}
           </Button>
         )}
       </div>
@@ -127,7 +168,7 @@ export function MarksSheet({
         <Switch checked={otherCourt} onChange={setOtherCourt}>
           <span className="t-strong">Se jugó en otra cancha</span>
           <div className="t-footnote">
-            Cada uno pagó aparte · {event.turno === 'perdido' ? 'el turno se perdió' : 'el turno queda a favor'}
+            Cada uno pagó aparte · {event.turno === 'perdido' ? 'el turno se perdió' : 'el turno queda para otro jueves'}
           </div>
         </Switch>
         {otherCourt && (
@@ -195,7 +236,7 @@ export function MarkRow({
 }
 
 /** "+ Nuevo": un invitado en dos toques, sin salir del panel (ni perder el marcador) */
-export function NewPlayerChip({ onAdded }: { onAdded: (id: string) => void }) {
+export function NewPlayerChip({ onAdded }: { onAdded: (id: string, name: string) => void }) {
   const { addPlayer } = useData()
   const { run, busy } = useAction()
   const [open, setOpen] = useState(false)
@@ -214,7 +255,8 @@ export function NewPlayerChip({ onAdded }: { onAdded: (id: string) => void }) {
           const id = await addPlayer(clean)
           setName('')
           setOpen(false)
-          onAdded(id)
+          // el nombre va con el id: quien lo recibe todavía no ve al jugador nuevo en sus datos
+          onAdded(id, clean)
         })
       }}
     >
@@ -248,36 +290,28 @@ function closedEvent(event: PadelEvent, opts: NightCloseOptions | undefined): Pa
 const PAID_AT_COURT = 'Pagó en la cancha'
 
 /**
- * "Pagó en la cancha": los que jugaron sin ser abonados del mes y lo que les
- * toca de la noche. Apagado por defecto (un pago que no pasó ensucia la
- * cuenta). No se ofrece de nuevo al que ya tiene ese pago cargado desde la
- * noche: se mira la cuenta y no "quién figuraba como jugó", porque "Jugaron
- * estos 4" y el cierre automático cierran sin mostrar el switch.
+ * "Me pagó su noche": los que jugaron sin ser abonados y lo que les toca de
+ * la noche. Apagado por defecto (un pago que no pasó ensucia la cuenta). La
+ * plata se la lleva quien cierra la noche: queda anotado que la tiene (ver
+ * lib/pozo.ts, "plata que pasa de una persona a otra"). No se ofrece de nuevo
+ * al que ya tiene un pago cargado para esta noche.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function useGuestPayments(night: NightInfo, opts: NightCloseOptions | undefined, played: string[]) {
   const data = useData()
   const { event } = night
+  const me = data.myPlayerId
   const [paid, setPaid] = useState<Record<string, boolean>>({})
   const members = membersFor(monthOf(event.date), data.abonoMonths)
-  const month = chargeMonth(event, data.events)
-  // el pago "en la cancha" queda atado a su noche (los viejos, sin noche: del mes, desde ese día)
-  const already = data.ledger
-    .filter(
-      (l) =>
-        l.type === 'pago' &&
-        l.notes === PAID_AT_COURT &&
-        (l.eventId ? l.eventId === event.id : l.month === month && l.date >= night.day),
-    )
-    .map((l) => l.playerId)
-  // el precio del turno cuenta los turnos del mes: con la fecha ya cerrada así
-  // (volver de "otra cancha · perdido" al club suma un turno y baja el precio)
-  const closed = closedEvent(event, opts)
-  const charge = nightCharge(
-    closed,
-    data.events.map((e) => (e.id === event.id ? closed : e)),
-    data.abonoMonths,
-  )
+  // ya pagó: tiene un pago cargado para esta noche, o la noche ya se le cobró y no debe nada
+  // (lo saldaron después, desde Plata)
+  const billed = data.money.nights.some((n) => n.event.id === event.id && n.each > 0)
+  const already = [
+    ...data.ledger.filter((l) => l.type !== 'consumo' && l.amount > 0 && l.eventId === event.id).map((l) => l.playerId),
+    ...(billed ? played.filter((id) => (data.money.balances[id] ?? 0) > -1) : []),
+  ]
+  // el precio del turno que usa esta noche, con la fecha ya cerrada así (en otra cancha no usa turno)
+  const charge = nightPrice(closedEvent(event, opts), data.money)
   const each = played.length > 0 ? Math.round(charge / played.length) : 0
   const guests = each > 0 ? played.filter((id) => !members.includes(id) && !already.includes(id)) : []
   const items = guests.filter((id) => paid[id]).map((playerId) => ({ playerId, amount: each }))
@@ -287,12 +321,18 @@ export function useGuestPayments(night: NightInfo, opts: NightCloseOptions | und
     each,
     paid,
     items,
+    /** a quién le pagan: a quien está cerrando la noche */
+    me,
     toggle: (id: string, on: boolean) => setPaid((prev) => ({ ...prev, [id]: on })),
-    /** después de cerrar la noche: un solo insert con todos los que pagaron */
-    register: () =>
-      items.length > 0
-        ? data.registerPayments(items, month, PAID_AT_COURT, event.id)
-        : Promise.resolve([] as string[]),
+    /** después de cerrar la noche: anota los pagos de los invitados */
+    register: async () => {
+      const ids: string[] = []
+      for (const item of items) {
+        if (me && me !== item.playerId) ids.push(...(await data.registerTransfer(item.playerId, me, item.amount, event.id)))
+        else ids.push(...(await data.registerPayments([item], PAID_AT_COURT, event.id)))
+      }
+      return ids
+    },
   }
 }
 
@@ -303,7 +343,9 @@ export function GuestPayments({ pay, names }: { pay: ReturnType<typeof useGuestP
       {pay.guests.map((id) => (
         <Switch key={id} checked={pay.paid[id] ?? false} onChange={(on) => pay.toggle(id, on)}>
           <span className="t-strong">{names[id] ?? '?'}</span>
-          <div className="t-footnote">Pagó su noche · {money(pay.each)}</div>
+          <div className="t-footnote num">
+            {pay.me && pay.me !== id ? 'Me pagó su noche' : 'Pagó su noche'} · {money(pay.each)}
+          </div>
         </Switch>
       ))}
     </div>

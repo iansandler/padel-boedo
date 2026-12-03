@@ -2,13 +2,15 @@ import { Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useData } from '../../context/DataContext'
 import { money } from '../../lib/format'
+import { transferOf, transferPeer } from '../../lib/pozo'
 import type { LedgerEntry } from '../../lib/types'
 import { Button, IconButton, ListRow } from '../../ui'
-import { signedMoney } from './model'
+import { signedMoney } from './usePlata'
 import { useSheetAction } from './useSheetAction'
 
-// Un movimiento: "Pagó +$25.000" o "Jugó −$10.000". Los pagos se pueden
-// borrar (dos toques); lo jugado sale de las fechas y no se toca acá.
+// Un movimiento: "Puso +$25.000" o "Jugó −$10.000". Los pagos se pueden
+// borrar (dos toques); lo jugado sale de las fechas y no se toca acá. Borrar
+// plata que pasó de una persona a otra borra los dos lados.
 
 export function LedgerRow({
   entry,
@@ -26,18 +28,18 @@ export function LedgerRow({
   const data = useData()
   const { go, busy, error } = useSheetAction()
   const [confirming, setConfirming] = useState(false)
-  const deletable = entry.type !== 'consumo' && !entry.id.startsWith('consumo:')
-  const what = entry.type === 'pago' ? 'pago' : 'ajuste'
+  const deletable = entry.type !== 'consumo'
+  const transfer = transferOf(entry)
+
+  const remove = () => {
+    const peer = transferPeer(entry, data.money.ledger)
+    return go(() => data.removeLedgerEntries(peer ? [entry.id, peer.id] : [entry.id]), 'Movimiento borrado')
+  }
 
   const trailing = confirming ? (
     <>
-      <Button
-        variant="danger"
-        size="sm"
-        loading={busy}
-        onClick={() => go(() => data.removeLedgerEntry(entry.id), what === 'pago' ? 'Pago borrado' : 'Ajuste borrado')}
-      >
-        Borrar {money(entry.amount)}
+      <Button variant="danger" size="sm" loading={busy} onClick={remove}>
+        Borrar {money(Math.abs(entry.amount))}
       </Button>
       <IconButton
         icon={X}
@@ -54,7 +56,7 @@ export function LedgerRow({
       {deletable && (
         <IconButton
           icon={Trash2}
-          label={`Borrar ${what}`}
+          label={transfer ? 'Borrar este movimiento (los dos lados)' : 'Borrar este movimiento'}
           size={18}
           className="plata-row-action"
           onClick={() => setConfirming(true)}

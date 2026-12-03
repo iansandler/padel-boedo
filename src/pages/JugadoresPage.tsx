@@ -2,6 +2,7 @@ import { Share2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useData } from '../context/DataContext'
+import { findByName } from '../lib/names'
 import { APP_URL, shareText } from '../lib/share'
 import { useAction } from '../lib/useAction'
 import type { Player } from '../lib/types'
@@ -29,7 +30,9 @@ import '../styles/perfil.css'
 // Cualquiera puede cargarle la foto a cualquiera: así el organizador sube las
 // de WhatsApp de todos de una vez.
 
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+// "Ya hay alguien con ese nombre" usa la misma regla que addPlayer (sin tildes
+// ni mayúsculas, ver lib/names.ts): si no, la pantalla dice una cosa y el
+// guardado hace otra ("Martin agregado" sin crear a nadie).
 
 export function JugadoresPage() {
   const { players, myPlayerId, addPlayer } = useData()
@@ -118,13 +121,17 @@ function AddPlayerSheet({
   open: boolean
   onClose: () => void
   players: Player[]
-  onAdd: (name: string) => Promise<unknown>
+  /** crea al jugador, o devuelve (y reactiva) al que ya tiene ese nombre */
+  onAdd: (name: string) => Promise<string>
 }) {
   const { run, busy } = useAction()
+  const { show } = useToast()
   const [name, setName] = useState('')
   const inputRef = useFocusOnOpen<HTMLInputElement>(open)
   const clean = name.trim()
-  const duplicate = clean.length > 0 && players.some((p) => sameName(p.name, clean))
+  // el que ya tiene ese nombre: activo = no hay nada que agregar; inactivo = vuelve
+  const existing = clean ? findByName(players, clean) : undefined
+  const duplicate = existing?.active === true
 
   const close = () => {
     setName('')
@@ -133,11 +140,12 @@ function AddPlayerSheet({
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!clean || duplicate) return
-    const ok = await run(async () => {
-      await onAdd(clean)
-      return true
-    }, `${clean} agregado`)
-    if (ok) close()
+    const id = await run(() => onAdd(clean))
+    if (id === undefined) return
+    // se dice lo que pasó de verdad: "agregado" solo si antes no existía
+    const was = players.find((p) => p.id === id)
+    show(!was ? `${clean} agregado` : was.active ? `${was.name} ya estaba en la lista` : `${was.name} vuelve a estar activo`)
+    close()
   }
 
   return (
@@ -147,7 +155,7 @@ function AddPlayerSheet({
       title="Agregar jugador"
       footer={
         <Button type="submit" form="perfil-add-player" variant="primary" block loading={busy} disabled={!clean || duplicate}>
-          Agregar
+          {existing && !existing.active ? 'Reactivar' : 'Agregar'}
         </Button>
       }
     >
@@ -163,7 +171,12 @@ function AddPlayerSheet({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        {duplicate && <Notice>Ya hay un jugador con ese nombre.</Notice>}
+        {existing &&
+          (existing.active ? (
+            <Notice>Ya está en la lista: {existing.name}.</Notice>
+          ) : (
+            <Notice info>{existing.name} está inactivo. Si lo reactivás, vuelve con toda su historia.</Notice>
+          ))}
       </form>
     </Sheet>
   )
@@ -175,12 +188,15 @@ function EditPlayerSheet({ player, players, onClose }: { player: Player; players
   const save = useAction()
   const toggle = useAction()
   const [name, setName] = useState(player.name)
-  // un guardado a la vez: cada uno escribe el jugador entero, y con la foto
-  // subiendo un nombre o un "Activo" guardado en el medio se perdería al terminar
+  // un guardado a la vez: cada uno parte de la copia del jugador que tiene esta
+  // pantalla, y con la foto subiendo un nombre o un "Activo" guardado en el
+  // medio se perdería al terminar
   const [photoBusy, setPhotoBusy] = useState(false)
   const clean = name.trim()
   const changed = clean.length > 0 && clean !== player.name
-  const duplicate = changed && players.some((p) => p.id !== player.id && sameName(p.name, clean))
+  // otro con ese nombre (sin tildes ni mayúsculas); corregirle la tilde al propio sí se puede
+  const homonym = changed ? findByName(players, clean, player.id) : undefined
+  const duplicate = homonym !== undefined
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -228,7 +244,13 @@ function EditPlayerSheet({ player, players, onClose }: { player: Player; players
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        {duplicate && <Notice>Ya hay un jugador con ese nombre.</Notice>}
+        {homonym && (
+          <Notice>
+            {homonym.active
+              ? `Ya hay un jugador con ese nombre: ${homonym.name}.`
+              : `Ya hay un jugador con ese nombre: ${homonym.name}, que está inactivo.`}
+          </Notice>
+        )}
       </form>
 
       <div className="stack stack--sm">

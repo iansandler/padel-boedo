@@ -1,4 +1,4 @@
-import { fmtDayShort, joinNames, money } from './format'
+import { fmtDayShort, joinNames } from './format'
 
 // Compartir al grupo de WhatsApp: el texto armado + link a la fecha.
 // navigator.share abre el selector nativo (WhatsApp incluido); si no hay,
@@ -202,20 +202,14 @@ export function dropMessage(d: DropShare): string {
 
 export type SuspendShare = {
   day: string
+  /** el club no cobra el turno: queda en el pozo para otro jueves */
   aFavor: boolean
-  /** el precio del turno que queda a favor (0 = no se dice) */
-  amount: number
-  /** "noviembre" */
-  nextMonth: string
 }
 
 export function suspendMessage(s: SuspendShare): string {
   const head = `${fmtDayShort(s.day)}: no se juega.`
   if (!s.aFavor) return lines(head, 'El turno se pierde.')
-  return lines(
-    head,
-    s.amount > 0 ? `El turno queda a favor: ${money(s.amount)} menos en ${s.nextMonth}.` : 'El turno queda a favor.',
-  )
+  return lines(head, 'El turno no se pierde: queda para el próximo jueves.')
 }
 
 export function movedMessage(m: { from: string; to: string; slotDate: string; names: string[]; base?: string }): string {
@@ -228,7 +222,7 @@ export function movedMessage(m: { from: string; to: string; slotDate: string; na
 
 export function recoveryMessage(r: { date: string; sourceDay: string; base?: string }): string {
   return lines(
-    `🎾 Partido extra el ${fmtDayShort(r.date).toLowerCase()}, con el turno a favor del ${fmtDayShort(r.sourceDay).split(' ')[1]} (ya está pago).`,
+    `🎾 Partido extra el ${fmtDayShort(r.date).toLowerCase()}, con el turno que quedó del ${fmtDayShort(r.sourceDay).split(' ')[1]} (ya está pago).`,
     `Anotate: ${nightLink(r.date, r.base)}`,
   )
 }

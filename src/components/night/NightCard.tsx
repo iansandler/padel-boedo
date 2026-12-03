@@ -2,20 +2,22 @@ import { ChevronRight, MoreHorizontal, Share2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../../context/DataContext'
-import { dayDiff, hourAR, shiftMonth } from '../../lib/dates'
-import { fmtDay, fmtDayName, fmtDayShort, fmtShort, joinNames, monthName, relativeDay } from '../../lib/format'
+import { dayDiff, hourAR } from '../../lib/dates'
+import { fmtDay, fmtDayName, fmtDayShort, fmtShort, joinNames, relativeDay } from '../../lib/format'
 import { AUTO_CLOSE_NOTE, autoCloseDay, closesByItself, defaultMarks } from '../../lib/night'
 import { dayTierLabel, mondayOf } from '../../lib/priority'
+import { computeAll } from '../../lib/ratings'
 import { shareText } from '../../lib/share'
-import { monthOf, type Match, type PadelEvent } from '../../lib/types'
+import type { Match, PadelEvent, Signup } from '../../lib/types'
 import { useAction } from '../../lib/useAction'
 import { Avatar, Button, Card, EmptyAvatar, IconButton, ProbabilityBar, ScoreBoard, Status, useToast } from '../../ui'
+import { AddSheet } from './AddSheet'
 import { DropSheet } from './DropSheet'
 import { MarksSheet } from './MarksSheet'
 import { NightMenuSheet, type NightMenuAction } from './NightMenuSheet'
 import { PairsSheet } from './PairsSheet'
 import { ResultSheet } from './ResultSheet'
-import { calibratingNote, nightShareText, recoveryOf, teamName, useNight, type NightInfo } from './useNight'
+import { calibratingNote, nightLineup, nightShareText, recoveryOf, teamName, useNight, type NightInfo } from './useNight'
 import { FiguraLine, VoteButton } from './VoteBlock'
 import { WhySheet } from './WhySheet'
 
@@ -28,11 +30,12 @@ import { WhySheet } from './WhySheet'
 type SheetState =
   | { kind: 'none' }
   | { kind: 'drop' }
+  | { kind: 'add' }
   | { kind: 'why'; playerId: string }
   | { kind: 'pairs' }
   | { kind: 'result'; match?: Match; otherCourt?: boolean }
   | { kind: 'marks'; otherCourt?: boolean }
-  | { kind: 'menu' }
+  | { kind: 'menu'; step?: 'suspend' }
 
 export type NightCardMode = 'full' | 'compact' | 'strip'
 
@@ -58,7 +61,7 @@ export function NightCard({
   const myId = data.myPlayerId
 
   const share = async () => {
-    const r = await shareText(nightShareText(night, data.events, data.abonoMonths))
+    const r = await shareText(nightShareText(night, data.events))
     if (r === 'copied') show('Copiado para pegar en WhatsApp')
   }
 
@@ -68,12 +71,52 @@ export function NightCard({
     if (a === 'result') openResult()
     else if (a === 'marks') setSheet({ kind: 'marks' })
     else if (a === 'other-court') setSheet({ kind: 'result', match: night.matches[0], otherCourt: true })
+    else if (a === 'add') setSheet({ kind: 'add' })
+  }
+  const openAdd = () => setSheet({ kind: 'add' })
+  const openPairs = () => setSheet({ kind: 'pairs' })
+
+  // "Me anoto" se deshace gratis desde el aviso: queda como estaba (sin
+  // inscripción, o con la baja que tenía antes de volver a anotarse)
+  const join = () => {
+    if (!myId) return
+    const prev: Signup | undefined = night.eventSignups.find((s) => s.playerId === myId)
+    const undo = () =>
+      void run(async () => {
+        if (prev) await data.restoreSignup(prev)
+        else await data.signDown(event.id, myId, 'salir')
+      }, 'Listo, como antes')
+    void run(() => data.signUp(event.id, myId), {
+      message: joinToast(night),
+      opts: { action: { label: 'Deshacer', onClick: undo } },
+    })
   }
 
   // un toque para el caso común: jugaron los de la lista (lo mismo que
-  // "Cerrar" en el panel de marcas sin tocar nada)
+  // "Cerrar" en el panel de marcas sin tocar nada). Un toque se deshace con otro:
+  // la fecha vuelve a estar abierta y la lista, como estaba.
+  // La lista es la del servidor en ese momento, no la que se ve: al volver a
+  // la app el botón se puede tocar antes de que llegue el refresco, y cerrar
+  // con la lista vieja le cobraba la noche a uno que ya se había bajado.
   const closeAsListed = () =>
-    run(() => data.finalizeNight(event, defaultMarks(event, night.eventSignups, lineup.cupo)), 'Noche cerrada')
+    run(
+      () =>
+        data.finalizeNight(event, (fresh) => {
+          const now = fresh.events.find((e) => e.id === event.id) ?? event
+          const computed = computeAll(fresh.players, fresh.matches)
+          const { eventSignups, lineup: listed } = nightLineup(now, { ...fresh, computed, myPlayerId: myId })
+          return defaultMarks(now, eventSignups, listed.cupo)
+        }),
+      {
+        message: 'Noche cerrada',
+        opts: {
+          action: {
+            label: 'Deshacer',
+            onClick: () => void run(() => data.resolveNight(event, { kind: 'reactivar', undo: true }), 'Listo, como antes'),
+          },
+        },
+      },
+    )
 
   const open = phase === 'abierta' || phase === 'hoy'
   const full = lineup.cupo.length >= event.cupos
@@ -89,6 +132,7 @@ export function NightCard({
   const sheets = (
     <>
       {sheet.kind === 'drop' && <DropSheet night={night} open onClose={close} />}
+      {sheet.kind === 'add' && <AddSheet night={night} open onClose={close} />}
       {sheet.kind === 'why' && <WhySheet night={night} playerId={sheet.playerId} onClose={close} />}
       {sheet.kind === 'pairs' && <PairsSheet night={night} open onClose={close} />}
       {sheet.kind === 'result' && (
@@ -96,7 +140,7 @@ export function NightCard({
       )}
       {sheet.kind === 'marks' && <MarksSheet night={night} open onClose={close} startOtherCourt={sheet.otherCourt} />}
       {sheet.kind === 'menu' && (
-        <NightMenuSheet night={night} open onClose={close} onPick={onMenu} />
+        <NightMenuSheet night={night} open onClose={close} onPick={onMenu} startStep={sheet.step} />
       )}
     </>
   )
@@ -152,12 +196,13 @@ export function NightCard({
             <MyStatus
               night={night}
               busy={busy}
-              onJoin={() => myId && run(() => data.signUp(event.id, myId), joinToast(night))}
+              onJoin={join}
               onDrop={() => setSheet({ kind: 'drop' })}
             />
-            <Slots night={night} onTap={(pid) => setSheet({ kind: 'why', playerId: pid })} />
+            <Slots night={night} onTap={(pid) => setSheet({ kind: 'why', playerId: pid })} onAdd={openAdd} />
             {lineup.espera.length > 0 && <WaitList night={night} onTap={(pid) => setSheet({ kind: 'why', playerId: pid })} />}
-            {full && event.cupos === 4 && <PairsBlock night={night} onChange={() => setSheet({ kind: 'pairs' })} />}
+            {/* las parejas son de los 4 de adentro: si faltan, lo dice (y se agrega desde ahí) */}
+            {event.cupos === 4 && <PairsBlock night={night} onChange={openPairs} onAdd={openAdd} />}
             {/* a la noche se carga aunque la lista no esté completa (el panel completa los lugares) */}
             {phase === 'hoy' && (full || hourAR() >= RESULT_FROM_HOUR) && (
               <Button block onClick={openResult}>
@@ -183,7 +228,8 @@ export function NightCard({
             ) : (
               <>
                 <Roster ids={lineup.cupo} names={names} myId={myId} />
-                {night.pairs && night.pWinA !== null && <PairsView night={night} />}
+                {/* después del partido también: un invitado que se agrega tarde, o las parejas que no se eligieron */}
+                {event.cupos === 4 && <PairsBlock night={night} past onChange={openPairs} onAdd={openAdd} />}
               </>
             )}
             <div className="stack stack--sm">
@@ -214,16 +260,45 @@ export function NightCard({
             ))}
             <NightPeople night={night} compact={compact} />
             {/* se cerró sola: que se vea, y corregirla a un toque (p. ej. una noche
-                vieja cerrada con el partido: quien no jugó quedó "Afuera" y puede haber cedido) */}
-            {event.notes === AUTO_CLOSE_NOTE && (
-              <div className="row spread">
+                vieja cerrada con el partido: quien no jugó quedó "Afuera" y puede haber cedido).
+                Con resultado, editarlo queda a la vista: a esta tarjeta se llega desde
+                Ranking ("Ver la fecha") justamente para corregirlo, y solo estaba en ⋯. */}
+            {(event.notes === AUTO_CLOSE_NOTE || night.matches.length > 0) && (
+              <div className="row spread row--wrap">
                 <span className="t-footnote">
-                  {night.matches.length ? 'Se cerró sola con el resultado' : 'Se cerró sola con la lista'}
+                  {event.notes === AUTO_CLOSE_NOTE &&
+                    (night.matches.length ? 'Se cerró sola con el resultado' : 'Se cerró sola con la lista')}
                 </span>
-                <Button variant="subtle" size="sm" onClick={() => setSheet({ kind: 'marks' })}>
-                  Corregir
-                </Button>
+                <span className="row row--sm">
+                  {/* sin resultado nadie confirmó que se jugó (un jueves de lluvia que nadie avisó) */}
+                  {event.notes === AUTO_CLOSE_NOTE && night.matches.length === 0 && (
+                    <Button variant="subtle" size="sm" onClick={() => setSheet({ kind: 'menu', step: 'suspend' })}>
+                      No se jugó
+                    </Button>
+                  )}
+                  {event.notes === AUTO_CLOSE_NOTE && (
+                    <Button variant="subtle" size="sm" onClick={() => setSheet({ kind: 'marks' })}>
+                      Corregir
+                    </Button>
+                  )}
+                  {night.matches.length > 0 && (
+                    <Button variant="subtle" size="sm" onClick={openResult}>
+                      Editar resultado
+                    </Button>
+                  )}
+                </span>
               </div>
+            )}
+            {/* cerrada sin resultado: las parejas de los que jugaron se pueden elegir igual;
+                si no son 4 lo dice, y se corrige en "Quiénes jugaron" */}
+            {night.matches.length === 0 && event.cupos === 4 && (
+              <PairsBlock
+                night={night}
+                past
+                onChange={openPairs}
+                onAdd={() => setSheet({ kind: 'marks' })}
+                addLabel="Corregir"
+              />
             )}
             {night.matches.length === 0 && (
               <Button block onClick={openResult}>
@@ -392,9 +467,11 @@ function waitReason(night: NightInfo, myId: string | null, n: number): string {
   return `Desempate. ${enters}`
 }
 
-function Slots({ night, onTap }: { night: NightInfo; onTap: (pid: string) => void }) {
+function Slots({ night, onTap, onAdd }: { night: NightInfo; onTap: (pid: string) => void; onAdd: () => void }) {
   const { lineup, names, event } = night
   const { myPlayerId } = useData()
+  // el primer lugar libre dice "Agregar"; los demás, "Libre" (todos abren lo mismo)
+  const firstFree = lineup.cupo.length
   return (
     <div className="slots">
       {Array.from({ length: event.cupos }, (_, i) => {
@@ -405,10 +482,17 @@ function Slots({ night, onTap }: { night: NightInfo; onTap: (pid: string) => voi
             <span className="slot__name truncate">{names[pid] ?? '?'}</span>
           </button>
         ) : (
-          <div key={`e${i}`} className="slot slot--empty">
+          // un lugar libre se llena de un toque, también con alguien que no tiene la app
+          <button
+            key={`e${i}`}
+            type="button"
+            className={`slot slot--empty${i === firstFree ? ' slot--add' : ''}`}
+            aria-label={i === firstFree ? 'Agregar a alguien a la lista' : 'Libre: agregar a alguien a la lista'}
+            onClick={onAdd}
+          >
             <EmptyAvatar size={48} />
-            <span className="slot__name">Libre</span>
-          </div>
+            <span className="slot__name">{i === firstFree ? 'Agregar' : 'Libre'}</span>
+          </button>
         )
       })}
     </div>
@@ -463,10 +547,55 @@ function PairsView({ night }: { night: NightInfo }) {
   )
 }
 
-function PairsBlock({ night, onChange }: { night: NightInfo; onChange: () => void }) {
+/**
+ * Las parejas de los 4 que ocupan los lugares, en cualquier fase (antes,
+ * durante o después del partido). Nunca desaparece sin decir por qué: con
+ * menos de 4 dice cuántos faltan y ofrece agregarlos (en una noche cerrada
+ * también pueden sobrar: 5 marcados como que jugaron).
+ * past: la noche ya pasó (las parejas son un dato que falta, no la acción de la tarjeta).
+ */
+function PairsBlock({
+  night,
+  onChange,
+  onAdd,
+  addLabel = 'Agregar',
+  past = false,
+}: {
+  night: NightInfo
+  onChange: () => void
+  onAdd?: () => void
+  /** en una noche cerrada no se agrega a la lista: se corrige quiénes jugaron */
+  addLabel?: string
+  past?: boolean
+}) {
   const { computed } = useData()
   // con pocos partidos el % es una aproximación: se dice quién la hace dudosa
   const calibrating = night.pairs && calibratingNote(night.pairs.flat(), computed, night.names)
+  const missing = 4 - night.roster.length
+  if (missing !== 0) {
+    const off =
+      missing > 0 ? (missing === 1 ? 'falta 1' : `faltan ${missing}`) : missing === -1 ? 'sobra 1' : `sobran ${-missing}`
+    return (
+      <div className="row spread">
+        <span className="t-footnote">Parejas: {off}</span>
+        {onAdd && (
+          <Button variant="subtle" size="sm" onClick={onAdd}>
+            {addLabel}
+          </Button>
+        )}
+      </div>
+    )
+  }
+  if (!night.pairs && past) {
+    return (
+      <div className="row spread">
+        <span className="t-footnote">Parejas sin elegir</span>
+        <Button variant="subtle" size="sm" onClick={onChange}>
+          Elegir
+        </Button>
+      </div>
+    )
+  }
   if (!night.pairs) {
     return (
       <Button block onClick={onChange}>
@@ -534,9 +663,8 @@ function NightPeople({ night, compact }: { night: NightInfo; compact: boolean })
 
 function SuspendedInfo({ night }: { night: NightInfo }) {
   const rec = recoveryOf(night.event, useData().events)
-  const next = monthName(shiftMonth(monthOf(night.event.date), 1))
   let text = 'El turno se perdió'
   if (rec) text = `Se recupera el ${fmtDay(rec.playDate ?? rec.date)}`
-  else if (night.event.turno === 'a_favor') text = `Turno a favor · se descuenta en ${next}`
+  else if (night.event.turno === 'a_favor') text = 'El turno no se pierde: queda para otro jueves'
   return <div className="t-subhead">{text}</div>
 }

@@ -52,7 +52,13 @@ export interface Store {
   registerMember(name: string | null, claimPlayerId: string | null, email: string): Promise<{ playerId: string }>
   setAbonoConfig(groupId: string, weekday: number | null, cupos: number): Promise<void>
   load(groupId: string): Promise<GroupData>
-  savePlayer(p: Player, groupId: string): Promise<void>
+  /**
+   * Crea al jugador (si es nuevo) o guarda SOLO lo que cambió: nombre, activo,
+   * foto. Nunca toca el vínculo con la cuenta (claimedBy / claimedUsers), y el
+   * email solo si quien llama lo está cambiando (ver playerChanges).
+   * `changed`: opcional, para decir explícitamente qué campos se cambian.
+   */
+  savePlayer(p: Player, groupId: string, changed?: readonly PlayerField[]): Promise<void>
   /** sube la foto de un jugador (ya achicada) y devuelve su URL pública */
   uploadPlayerPhoto(playerId: string, photo: Blob): Promise<string>
   /** borra una foto vieja (si no se puede, queda: no rompe nada) */
@@ -79,6 +85,44 @@ export interface Store {
   /** nota de la noche (anónima, estadística pura): votar y ver mis votos */
   castNightVote(eventId: string, targetPlayerId: string, score: number): Promise<void>
   myNightVotes(eventId: string): Promise<{ playerId: string; score: number }[]>
+}
+
+/** lo único de un jugador que savePlayer puede escribir (el vínculo con la cuenta, nunca) */
+export type PlayerField = 'name' | 'active' | 'photoUrl' | 'email'
+
+/**
+ * Qué campos de un jugador que YA existe hay que guardar. Antes se guardaba la
+ * fila entera desde la copia del celular: uno con datos viejos que renombraba,
+ * activaba o le ponía foto a alguien recién registrado le borraba el email y
+ * el vínculo con su cuenta (quedaba afuera de la app).
+ *
+ * - `explicit`: quien llama dice qué cambia → exactamente eso.
+ * - sin `explicit`: lo que difiere de `prev` (lo último que este dispositivo
+ *   leyó o guardó). El email es el caso delicado: a una copia vieja le FALTA
+ *   (undefined), y eso no es "sacárselo". Sin email = no se toca; un email
+ *   distinto = se cambia; '' (vacío a propósito, nunca viene de una lectura)
+ *   = se saca.
+ */
+export function playerChanges(prev: Player, next: Player, explicit?: readonly PlayerField[]): PlayerField[] {
+  if (explicit) return [...new Set(explicit)]
+  const out: PlayerField[] = []
+  if (next.name !== prev.name) out.push('name')
+  if (next.active !== prev.active) out.push('active')
+  if ((next.photoUrl ?? null) !== (prev.photoUrl ?? null)) out.push('photoUrl')
+  if (next.email !== undefined && (next.email || undefined) !== prev.email) out.push('email')
+  return out
+}
+
+/** `prev` con esos campos tomados de `next`; todo lo demás (el vínculo con la cuenta) queda como estaba */
+export function applyPlayerChanges(prev: Player, next: Player, fields: readonly PlayerField[]): Player {
+  const out: Player = { ...prev }
+  for (const f of fields) {
+    if (f === 'name') out.name = next.name
+    else if (f === 'active') out.active = next.active
+    else if (f === 'photoUrl') out.photoUrl = next.photoUrl
+    else out.email = next.email || undefined
+  }
+  return out
 }
 
 /** aplica un parche a una fecha en memoria (null = quitar el valor) */

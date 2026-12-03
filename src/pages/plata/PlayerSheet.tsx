@@ -1,56 +1,102 @@
 import { useData } from '../../context/DataContext'
-import { fmtDay } from '../../lib/format'
-import type { LedgerEntry } from '../../lib/types'
+import { fmtDay, money } from '../../lib/format'
 import { Button, Sheet } from '../../ui'
-import { BalanceAmount, OweLine } from './Balance'
+import { BalanceAmount } from './Balance'
 import { LedgerRow } from './LedgerRow'
-import { oweLine, type PlataModel } from './model'
+import { entryNote, entryVerb, signedMoney, type PlataView } from './usePlata'
 
-function verb(e: LedgerEntry): string {
-  if (e.type === 'consumo') return 'Jugó'
-  if (e.type === 'pago') return 'Pagó'
-  return 'Ajuste'
-}
-
-/** la cuenta de un jugador en el mes: lo que tiene, lo que le toca y sus movimientos */
+/** la cuenta de una persona: el saldo, de dónde sale y todos sus movimientos */
 export function PlayerSheet({
-  model,
+  view,
   pid,
   onClose,
   onPay,
+  onTransfer,
+  onRefund,
 }: {
-  model: PlataModel
+  view: PlataView
   pid: string
   onClose: () => void
+  /** puso plata para el club */
   onPay: () => void
+  /** le pasó plata a otra persona */
+  onTransfer: () => void
+  /** otra persona le pasó plata (una devolución) */
+  onRefund: () => void
 }) {
   const { myPlayerId } = useData()
   const self = pid === myPlayerId
-  const name = model.name(pid)
-  const entries = model.monthLedger.filter((e) => e.playerId === pid)
+  const a = view.account(pid)
+  const due = view.toPay(pid)
+  const guest = !view.isMember(pid)
+  const bal = Math.round(a.balance)
+  const entries = view.state.ledger
+    .filter((e) => e.playerId === pid)
+    .sort((x, y) => y.date.localeCompare(x.date) || y.createdAt.localeCompare(x.createdAt))
+
+  // la cuenta, renglón por renglón (como la fila de la planilla)
+  const lines: { label: string; value: number }[] = []
+  if (a.put > 0) lines.push({ label: 'Puso', value: a.put })
+  if (a.nights > 0) lines.push({ label: `Jugó ${a.nights} ${a.nights === 1 ? 'noche' : 'noches'}`, value: -a.played })
+  if (a.holds > 0) lines.push({ label: 'Cobró de otros', value: -a.holds })
+  if (a.adjusted !== 0) lines.push({ label: 'Ajustes', value: a.adjusted })
+
+  // un invitado que debe le paga a una persona; un abonado pone para el club
+  const guestOwes = guest && bal <= -100 && due === 0
+  const paidLabel = self ? 'Ya pagué' : 'Ya pagó'
+  const passedLabel = self ? 'Le pasé plata a otro' : 'Le pasó plata a otro'
 
   // el título va como texto: es el nombre accesible del panel
   return (
     <Sheet
       open
       onClose={onClose}
-      title={name}
+      title={view.name(pid)}
       footer={
-        <Button variant={model.toPay(pid) > 0 ? 'primary' : 'secondary'} size="lg" block onClick={onPay}>
-          Registrar pago
-        </Button>
+        <>
+          <Button variant={due > 0 || guestOwes ? 'primary' : 'secondary'} size="lg" block onClick={guestOwes ? onTransfer : onPay}>
+            {guestOwes ? paidLabel : 'Registrar pago'}
+          </Button>
+          {!guestOwes && (
+            <Button variant="subtle" block onClick={onTransfer}>
+              {passedLabel}
+            </Button>
+          )}
+          {bal >= 100 && (
+            <Button variant="subtle" block onClick={onRefund}>
+              {self ? 'Me devolvieron plata' : 'Le devolvieron plata'}
+            </Button>
+          )}
+        </>
       }
     >
       <div className="stack stack--sm">
-        <BalanceAmount value={model.balance(pid)} self={self} />
-        <OweLine owe={oweLine(model, pid, self)} />
+        <BalanceAmount value={a.balance} self={self} />
+        {due > 0 && (
+          <p className="plata-owe num">
+            {self ? 'Te toca poner' : 'Le toca poner'} <strong>{money(due)}</strong> para {view.purpose}
+          </p>
+        )}
+        {guest && <p className="t-footnote">Invitado: paga la noche que juega, a quien le cobre.</p>}
       </div>
 
+      {lines.length > 0 && (
+        <div className="plata-sum num">
+          {lines.map((l) => (
+            <div className="plata-sum__row" key={l.label}>
+              <span>{l.label}</span>
+              <span>{signedMoney(l.value)}</span>
+            </div>
+          ))}
+          <div className="plata-sum__row plata-sum__total">
+            <span>Saldo</span>
+            <span>{signedMoney(a.balance)}</span>
+          </div>
+        </div>
+      )}
+
       <div className="stack stack--sm">
-        <h3 className="t-label">
-          Movimientos
-          {model.abonoMonth && !model.isMember(pid) && ' · invitado'}
-        </h3>
+        <h3 className="t-label">Movimientos</h3>
         {entries.length > 0 ? (
           <div className="plata-box">
             <div className="list">
@@ -58,14 +104,14 @@ export function PlayerSheet({
                 <LedgerRow
                   key={e.id}
                   entry={e}
-                  title={verb(e)}
-                  subtitle={e.notes ? `${fmtDay(e.date)} · ${e.notes}` : fmtDay(e.date)}
+                  title={entryVerb(e, view.name)}
+                  subtitle={entryNote(e) ? `${fmtDay(e.date)} · ${entryNote(e)}` : fmtDay(e.date)}
                 />
               ))}
             </div>
           </div>
         ) : (
-          <p className="t-footnote">Todavía nada este mes</p>
+          <p className="t-footnote">Todavía nada</p>
         )}
       </div>
     </Sheet>

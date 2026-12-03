@@ -1,0 +1,124 @@
+/* ============================================================
+   La planilla de la plata (una tabla tipo Excel). Solo tokens.
+   Se desliza de costado dentro de su tarjeta; la columna de nombres
+   queda fija a la izquierda.
+   ============================================================ */
+
+.planilla {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  background: var(--surface-1);
+  border: 1px solid var(--card-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.planilla:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.planilla__table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-size: var(--fs-footnote);
+  color: var(--text-1);
+}
+
+.planilla__table th,
+.planilla__table td {
+  padding: 9px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--separator);
+  font-weight: var(--w-regular);
+}
+
+/* encabezado: fechas chicas, como rótulos */
+.planilla__table thead th {
+  font-size: var(--fs-micro);
+  font-weight: var(--w-medium);
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: var(--label-tracking);
+  vertical-align: bottom;
+  padding-top: 12px;
+}
+
+/* "no se jugó" · "otra cancha" · "a pagar", debajo de la fecha */
+.planilla__note {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: var(--w-regular);
+  color: var(--text-3);
+}
+
+/* nombres: fijos a la izquierda */
+.planilla__table .planilla__who {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+  background: var(--surface-1);
+  font-weight: var(--w-medium);
+  padding-left: var(--s-4);
+  max-width: 7.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 1px 0 0 var(--separator);
+}
+
+/* fechas que no gastaron turno (lluvia, otra cancha, por venir): apagadas */
+.planilla__table .planilla__off {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+/* el saldo: fijo a la derecha, siempre a la vista */
+.planilla__table .planilla__saldo {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface-1);
+  font-weight: var(--w-semibold);
+  padding-right: var(--s-4);
+  box-shadow: -1px 0 0 var(--separator);
+}
+
+.planilla__table td.planilla__saldo.t-positive {
+  color: var(--positive);
+}
+
+.planilla__table td.planilla__saldo.t-negative {
+  color: var(--negative);
+}
+
+/* "vos": el nombre en semibold (regla 1 del sistema) */
+.planilla__me .planilla__who {
+  font-weight: var(--w-semibold);
+}
+
+.planilla__table tfoot th,
+.planilla__table tfoot td {
+  font-weight: var(--w-semibold);
+  border-bottom: none;
+  border-top: 1px solid var(--border);
+}
+
+.planilla__table tfoot tr + tr th,
+.planilla__table tfoot tr + tr td {
+  border-top: 1px solid var(--separator);
+  color: var(--text-2);
+  font-weight: var(--w-regular);
+}
+
+.planilla__table tbody tr:last-child th,
+.planilla__table tbody tr:last-child td {
+  border-bottom: none;
+}

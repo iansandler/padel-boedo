@@ -323,6 +323,14 @@
   padding-left: var(--s-3);
 }
 
+/* partido de una noche del Registro: se ve quién jugó, no se toca (sin borde ni fondo de botón) */
+.rank-slot--locked,
+.rank-slot--locked:active {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+
 /* línea · vs · línea, centrado */
 .rank-vs {
   display: flex;

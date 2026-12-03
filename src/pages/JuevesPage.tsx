@@ -4,8 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { NightCard, type NightCardMode } from '../components/night/NightCard'
 import { nightLineup, teamName } from '../components/night/useNight'
 import { useData } from '../context/DataContext'
-import { dayDiff, shiftMonth, todayAR } from '../lib/dates'
-import { fmtShort, fmtWeekday, joinNames, monthName } from '../lib/format'
+import { dayDiff, todayAR } from '../lib/dates'
+import { fmtShort, fmtWeekday, joinNames, money as fmtMoney, monthName } from '../lib/format'
 import { isThursdayEvent, lastNight, matchesOfNight, nextNight, pendingNights } from '../lib/night'
 import { mondayOf } from '../lib/priority'
 import { effectiveDate, matchWinner, monthOf, type PadelEvent } from '../lib/types'
@@ -43,7 +43,7 @@ function SpokenDate({ day }: { day: string }) {
 
 export function JuevesPage() {
   const data = useData()
-  const { events, signups, matches, group, abonoMonths, players, myPlayerId } = data
+  const { events, signups, matches, group, players, myPlayerId, money } = data
   const navigate = useNavigate()
   // franjas vistas en esta visita: al guardar el resultado la noche deja de
   // estar pendiente, pero su tarjeta sigue (chica) y el panel llega a "Resultado guardado"
@@ -105,14 +105,9 @@ export function JuevesPage() {
     .sort((a, b) => effectiveDate(b).localeCompare(effectiveDate(a)))
     .slice(0, 3)
 
-  // el mes de la próxima fecha sin configurar: la plata no se puede repartir
-  const nextMonth = next ? monthOf(next.date) : null
-  const cfg = nextMonth ? abonoMonths.find((m) => m.month === nextMonth) : undefined
-  const needsConfig = nextMonth && (!cfg || cfg.memberIds.length === 0 || !cfg.cost)
-  // copiar solo del mes inmediato anterior: es lo que Plata copia con ?config=copiar
-  const prevConfigured = nextMonth
-    ? abonoMonths.find((m) => m.month === shiftMonth(nextMonth, -1) && m.memberIds.length > 0 && m.cost > 0)
-    : undefined
+  // plata: solo avisa lo que alguien tiene que hacer (poner lo suyo, o cargar una cancha que se jugó sin turno pago)
+  const myDue = myPlayerId ? (money.dues[myPlayerId] ?? 0) : 0
+  const unpaidNight = money.unpaid[0]
 
   const dayName = (e: PadelEvent) => (e.recovers ? 'Partido extra' : fmtWeekday(effectiveDate(e)))
 
@@ -124,19 +119,15 @@ export function JuevesPage() {
         actions={<IconButton icon={Info} label="Reglas" onClick={() => navigate('/reglas')} />}
       />
 
-      {needsConfig && (
+      {(myDue > 0 || unpaidNight) && (
         <Notice>
           <div className="row spread">
-            <span>Falta configurar {monthName(nextMonth)}</span>
-            {prevConfigured ? (
-              <Button variant="tertiary" size="sm" onClick={() => navigate('/plata?config=copiar')}>
-                Igual que {monthName(prevConfigured.month)}
-              </Button>
-            ) : (
-              <Button variant="tertiary" size="sm" onClick={() => navigate('/plata?config=1')}>
-                Configurar
-              </Button>
-            )}
+            <span className="num">
+              {myDue > 0 ? `Te toca poner ${fmtMoney(myDue)}` : `El ${fmtShort(unpaidNight.date)} se jugó sin turno pago`}
+            </span>
+            <Button variant="tertiary" size="sm" onClick={() => navigate('/plata')}>
+              Ver plata
+            </Button>
           </div>
         </Notice>
       )}

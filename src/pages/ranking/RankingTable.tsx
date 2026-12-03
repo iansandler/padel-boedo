@@ -11,7 +11,7 @@ import { playersWithoutMatches, positions, rankedPlayers } from './stats'
 // Al lado del nombre, las insignias (íconos chicos); quien calibra lo dice en gris.
 
 export function RankingTable() {
-  const { players, matches, computed, myPlayerId } = useData()
+  const { players, matches, events, signups, computed, myPlayerId } = useData()
   const navigate = useNavigate()
   const [showRest, setShowRest] = useState(false)
   const stats = computed.stats
@@ -19,7 +19,11 @@ export function RankingTable() {
   const ranked = useMemo(() => rankedPlayers(players, stats), [players, stats])
   const rest = useMemo(() => playersWithoutMatches(players, stats), [players, stats])
   const pos = useMemo(() => positions(ranked, stats), [ranked, stats])
-  const badges = useMemo(() => computeBadges(players, matches, stats), [players, matches, stats])
+  // "Presente" cuenta fechas del abono, no días con partidos: por eso van las fechas y sus inscripciones
+  const badges = useMemo(
+    () => computeBadges(players, matches, stats, { events, signups }),
+    [players, matches, stats, events, signups],
+  )
 
   if (!players.some((p) => p.active)) {
     return (

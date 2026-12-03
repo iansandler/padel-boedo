@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useData } from '../../context/DataContext'
 import { joinNames } from '../../lib/format'
+import { isFreshSignup, leaveNote } from '../../lib/night'
 import { AVAILABILITY, dropAction } from '../../lib/priority'
 import { dropMessage, shareText } from '../../lib/share'
 import type { Signup } from '../../lib/types'
@@ -12,7 +13,8 @@ import type { NightInfo } from './useNight'
 // "Me bajo": las opciones dependen de dónde estás. Ceder el lugar ("puedo ir,
 // pero que juegue otro") cuenta como quedar afuera: suma; bajarse antes con
 // reemplazo no cambia nada; el mismo día, resta. El título dice qué elegís y
-// el subtítulo, cuánto te cambia la prioridad.
+// el subtítulo, cuánto te cambia la prioridad. Recién anotado (un toque por
+// error), "No puedo ir" no cuenta: la inscripción se borra.
 // Después de bajarse el panel no se cierra: el que entra no abre la app, así
 // que avisar al grupo (un toque) es lo que evita que jueguen 3.
 
@@ -111,6 +113,10 @@ export function DropSheet({ night, open, onClose }: { night: NightInfo; open: bo
   // ---------- opciones ----------
   const action = dropAction(night.lineup, me, night.day, night.today)
   const lateDrop = `Bajarte el mismo día te resta ${-AVAILABILITY.bajaTarde} de prioridad`
+  // me anoté hace minutos: bajarme es deshacer (lo decide signDown; acá solo se avisa)
+  const mine = night.eventSignups.find((s) => s.playerId === me)
+  const fresh = mine !== undefined && isFreshSignup(mine, Date.now())
+  const freshDrop = 'Te anotaste recién: no te cambia nada'
 
   // no puedo ir / le dejo mi lugar: pasa al paso "Listo" (con avisar y deshacer)
   const drop = (mode: 'baja' | 'cedio', sameDay: boolean) => {
@@ -125,10 +131,11 @@ export function DropSheet({ night, open, onClose }: { night: NightInfo; open: bo
     })
   }
 
-  // salir de la espera: no cambia la lista de nadie, alcanza con el aviso
+  // salir de la espera: no cambia la lista de nadie, alcanza con el aviso.
+  // Si se anotó el lunes, cuenta como quedar afuera (ver leaveWaitlist).
   const leave = () =>
     run(async () => {
-      const prev = await data.signDown(night.event.id, me, 'salir')
+      const prev = await data.signDown(night.event.id, me, 'espera')
       onClose()
       show(
         'Saliste de la espera',
@@ -142,7 +149,12 @@ export function DropSheet({ night, open, onClose }: { night: NightInfo; open: bo
     <Sheet open={open} onClose={close} title="¿Te bajás?">
       <Options>
         {action.kind === 'salir-espera' && (
-          <Option title="Salir de la espera" subtitle="No te afecta" disabled={busy} onClick={leave} />
+          <Option
+            title="Salir de la espera"
+            subtitle={leaveNote(mine, night.event, 'te')}
+            disabled={busy}
+            onClick={leave}
+          />
         )}
         {action.kind === 'baja-o-ceder' && (
           <>
@@ -154,7 +166,9 @@ export function DropSheet({ night, open, onClose }: { night: NightInfo; open: bo
             />
             <Option
               title="No puedo ir"
-              subtitle={action.sameDay ? lateDrop : `Entra ${name(action.firstWaiting)} · tu prioridad no cambia`}
+              subtitle={
+                fresh ? freshDrop : action.sameDay ? lateDrop : `Entra ${name(action.firstWaiting)} · no te suma ni te resta`
+              }
               disabled={busy}
               onClick={() => drop('baja', action.sameDay)}
             />
@@ -164,9 +178,13 @@ export function DropSheet({ night, open, onClose }: { night: NightInfo; open: bo
           <Option
             title="No puedo ir"
             subtitle={
-              action.sameDay ? lateDrop : `Si nadie toma tu lugar, te resta ${-AVAILABILITY.bajaTarde} de prioridad`
+              fresh
+                ? freshDrop
+                : action.sameDay
+                  ? lateDrop
+                  : `Si nadie toma tu lugar, te resta ${-AVAILABILITY.bajaTarde} de prioridad`
             }
-            danger
+            danger={!fresh}
             disabled={busy}
             onClick={() => drop('baja', action.sameDay)}
           />

@@ -22,9 +22,11 @@ function pointsClass(n: number): string {
 const POINTS: { label: string; value: number }[] = [
   { label: 'Jugaste', value: AVAILABILITY.jugo },
   { label: 'Quedaste afuera o cediste', value: AVAILABILITY.afuera },
+  { label: 'Salir de la espera, si te anotaste el lunes', value: AVAILABILITY.afuera },
   { label: 'Bajarte el mismo día', value: AVAILABILITY.bajaTarde },
   { label: 'Faltar sin avisar', value: AVAILABILITY.noShow },
   { label: 'Bajarte antes, si alguien toma tu lugar', value: 0 },
+  { label: 'Salir de la espera, si te anotaste después', value: 0 },
 ]
 
 export function ReglasPage() {
@@ -51,7 +53,13 @@ export function ReglasPage() {
             </div>
           ))}
         </div>
-        <Bullets items={['Empate: entra quien quedó afuera más recientemente, después el ranking.']} />
+        <Bullets
+          items={[
+            'Al bajarte elegís la razón: "Puedo ir, pero que juegue otro" (cediste) o "No puedo ir".',
+            'Si volvés a anotarte por si alguien se baja y después salís, sigue contando lo que habías hecho.',
+            'Empate: entra quien quedó afuera más recientemente, después el ranking.',
+          ]}
+        />
       </InfoCard>
 
       <InfoCard title="Parejas fijas">
@@ -63,10 +71,13 @@ export function ReglasPage() {
       <InfoCard title="La plata">
         <Bullets
           items={[
-            'A principio de mes cada abonado pone su parte: precio del mes ÷ abonados.',
-            'Cada noche se reparte entre los que jugaron.',
-            'Si jugaste más de lo que pusiste, la diferencia se suma al mes siguiente; si jugaste menos, te queda a favor.',
-            'Si llueve y el club no cobra el turno, se descuenta el mes siguiente.',
+            'El club cobra por turno (una cancha, una noche). Se pagan por adelantado y quedan en el pozo.',
+            'Cada noche jugada en el club gasta un turno: lo pagan, en partes iguales, los que jugaron.',
+            'Si llueve o no se juega, el turno no se pierde: lo usa el próximo jueves, aunque sea de otro mes.',
+            'Tu saldo es lo que pusiste menos lo que jugaste. Arrastra siempre.',
+            'Cuando se pagan turnos nuevos, pone más el que más jugó, hasta quedar todos parejos.',
+            'Un invitado paga la noche que juega a quien le cobre; queda anotado quién tiene esa plata.',
+            'Un turno que se paga y se pierde lo absorben todos los abonados por igual.',
             'Bajarte nunca cuesta plata.',
           ]}
         />

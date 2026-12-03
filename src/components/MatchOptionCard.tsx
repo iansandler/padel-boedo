@@ -1,3 +1,4 @@
+import { isEven } from '../lib/analysis'
 import { joinNames } from '../lib/format'
 import { repeatsText, type MatchOption } from '../lib/matchmaker'
 import { Card, ProbabilityBar } from '../ui'
@@ -22,6 +23,8 @@ export function MatchOptionCard({
   const pair = (t: [string, string]) => joinNames(t.map((id) => names[id] ?? '?'))
   // separado: "ya jugaron así" sumaba las dos parejas y parecía que el partido se repetía
   const repeats = repeatsText(option, names)
+  // en palabras, para distinguir las opciones de un vistazo (los % de dos opciones pueden parecerse)
+  const balance = isEven(option.pWinA) ? 'Parejo' : Math.max(pctA, pctB) < 65 ? 'Leve favorito' : 'Favorito claro'
 
   return (
     <Card className="rank-option">
@@ -44,7 +47,9 @@ export function MatchOptionCard({
           <span className="rank-option__pct num">{pctB}%</span>
         </div>
       </div>
-      <span className="t-footnote">{repeats}</span>
+      <span className="t-footnote">
+        {balance} · {repeats}
+      </span>
     </Card>
   )
 }

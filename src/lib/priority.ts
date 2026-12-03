@@ -24,7 +24,11 @@ import { effectiveDate, monthOf, type AbonoMonth, type PadelEvent, type Pair, ty
 // Penalizaciones (restan al puntaje, dentro de la misma ventana):
 //   - bajarse el mismo día, o sin que nadie te reemplace: −2
 //   - no presentarse: −4
-//   - bajarse antes del día con reemplazo, o salir de la espera: 0
+//   - bajarse antes del día con reemplazo: 0
+//   - salir de la espera (regla del 3/12/2026, ver leaveWaitlist en night.ts):
+//     anotado el lunes = quedó afuera (+2, se guarda como cedió); anotado
+//     después, 0. Quien vuelve a anotarse después de dejar su lugar y sale,
+//     recupera lo que había hecho (cedió, o la baja del mismo día).
 //   - en fechas que cambiaron (otra cancha / otro día) no hay penalización
 //
 // Parejas fijas (si el mes las define): el lugar es por pareja completa

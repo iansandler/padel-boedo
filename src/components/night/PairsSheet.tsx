@@ -10,9 +10,10 @@ import { calibratingNote, pairOptions, teamName, type NightInfo } from './useNig
 export function PairsSheet({ night, open, onClose }: { night: NightInfo; open: boolean; onClose: () => void }) {
   const data = useData()
   const { run, busy } = useAction()
-  const options = pairOptions(night.lineup.cupo, data.computed)
+  // los 4 que ocupan los lugares (en una noche ya cerrada, los que jugaron)
+  const options = pairOptions(night.roster, data.computed)
   // el % sale de los puntos: con pocos partidos es aproximado (se nombra a quién)
-  const calibrating = options.length > 0 ? calibratingNote(night.lineup.cupo, data.computed, night.names) : null
+  const calibrating = options.length > 0 ? calibratingNote(night.roster, data.computed, night.names) : null
   const fixed = night.lineup.pairsIn.length === 2 ? (night.lineup.pairsIn as [Pair, Pair]) : null
 
   const choose = (pairs: [Pair, Pair]) =>

@@ -1,14 +1,13 @@
 import { Check } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useData } from '../../context/DataContext'
-import { joinNames, money, monthName } from '../../lib/format'
+import { joinNames, money } from '../../lib/format'
 import { useAction } from '../../lib/useAction'
 import { Button, Field, MoneyInput, Segmented, Sheet, useToast } from '../../ui'
-import { byName, type PlataModel } from './model'
+import { byName, type PlataView } from './usePlata'
 
-// "Pagaron todos": el organizador registra los pagos del mes de una sola vez.
-// Lo normal es que a principio de mes todos pongan lo mismo; nadie tiene que
-// entrar a la app a registrar lo suyo.
+// "Pagaron todos": una persona registra de una sola vez lo que puso cada uno.
+// Nadie tiene que entrar a la app a registrar lo suyo.
 
 type Mode = 'parte' | 'igual'
 
@@ -21,7 +20,7 @@ function commonAmount(amounts: number[]): number | null {
   return best
 }
 
-export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClose: () => void }) {
+export function BulkPaymentSheet({ view, onClose }: { view: PlataView; onClose: () => void }) {
   const data = useData()
   const { show } = useToast()
   const { run, busy } = useAction()
@@ -32,24 +31,28 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
     void refresh()
   }, [refresh])
 
-  // los abonados del mes; si el mes no tiene abonados, todos los activos
+  const collecting = view.gap > 0
+  // los abonados y cualquiera al que le toque poner; sin abonados, todos los activos
   const people = useMemo(() => {
-    const members = model.abonoMonth?.memberIds ?? []
-    const ids = members.length > 0 ? members : data.players.filter((p) => p.active).map((p) => p.id)
-    return [...ids].sort(byName(model))
-  }, [model, data.players])
+    const ids = new Set<string>(view.members)
+    for (const pid of view.rowIds) if (view.toPay(pid) > 0) ids.add(pid)
+    if (ids.size === 0) for (const p of data.players) if (p.active) ids.add(p.id)
+    return [...ids].sort(byName(view))
+  }, [view, data.players])
 
-  const owes = (pid: string) => (model.configured ? model.toPay(pid) : 0)
+  const owes = (pid: string) => view.toPay(pid)
   const pending = people.filter((pid) => owes(pid) > 0)
-  const shares = people.map((pid) => Math.round(model.aporte(pid) ?? 0))
   const allSame = new Set(pending.map(owes)).size <= 1
 
-  const [mode, setMode] = useState<Mode>(model.configured && pending.length > 0 && !allSame ? 'parte' : 'igual')
-  const [same, setSame] = useState<number | null>(() => commonAmount(pending.map(owes)) ?? commonAmount(shares))
+  const [mode, setMode] = useState<Mode>(collecting && pending.length > 0 && !allSame ? 'parte' : 'igual')
+  // "todos igual": lo que falta dividido entre todos (aunque la app sugiera montos distintos)
+  const [same, setSame] = useState<number | null>(() =>
+    allSame ? commonAmount(pending.map(owes)) : collecting && people.length > 0 ? Math.round(view.gap / people.length) : null,
+  )
   const [picked, setPicked] = useState<Set<string>>(() => new Set(pending.length > 0 ? pending : people))
-  // solo los que deben; el resto, a un toque ("Agregar")
+  // solo los que tienen que poner; el resto, a un toque ("Agregar")
   const [showAll, setShowAll] = useState(false)
-  const visible = !model.configured || pending.length === 0 || showAll ? people : pending
+  const visible = !collecting || pending.length === 0 || showAll ? people : pending
   const hidden = people.filter((pid) => !visible.includes(pid))
 
   const amountOf = (pid: string) => (mode === 'igual' ? (same ?? 0) : owes(pid))
@@ -69,7 +72,7 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
 
   const save = async () => {
     if (valid.length === 0) return
-    const ids = await run(() => data.registerPayments(valid, model.month))
+    const ids = await run(() => data.registerPayments(valid))
     if (!ids) return
     onClose()
     show(valid.length === 1 ? 'Pago registrado' : `${valid.length} pagos registrados`, {
@@ -83,19 +86,25 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
     <Sheet
       open
       onClose={onClose}
-      title={`Pagos de ${monthName(model.month)}`}
+      title="Registrar pagos"
       footer={
         <Button variant="primary" size="lg" block loading={busy} disabled={valid.length === 0} onClick={save}>
           {valid.length > 0 ? `${label} · ${money(total)}` : 'Elegí quiénes pagaron'}
         </Button>
       }
     >
-      {model.configured && (
+      {collecting && (
+        <p className="t-subhead num">
+          Falta juntar {money(view.gap)} para {view.purpose}.
+        </p>
+      )}
+
+      {collecting && !allSame && (
         <Segmented
-          label="Cuánto pagó cada uno"
+          label="Cuánto puso cada uno"
           options={[
-            { value: 'igual', label: 'Todos igual' },
             { value: 'parte', label: 'Lo que le toca' },
+            { value: 'igual', label: 'Todos igual' },
           ]}
           value={mode}
           onChange={setMode}
@@ -103,19 +112,15 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
       )}
 
       {mode === 'igual' && (
-        <Field label="Cada uno pagó">
+        <Field label="Cada uno puso">
           <MoneyInput value={same} onChange={setSame} ariaLabel="Monto por persona" />
         </Field>
       )}
 
       <div className="stack stack--sm">
         <div className="row spread">
-          <span className="field__label">¿Quiénes pagaron?</span>
-          <Button
-            variant="subtle"
-            size="sm"
-            onClick={() => setPicked(allPicked ? new Set() : new Set(visible))}
-          >
+          <span className="field__label">¿Quiénes pusieron?</span>
+          <Button variant="subtle" size="sm" onClick={() => setPicked(allPicked ? new Set() : new Set(visible))}>
             {allPicked ? 'Ninguno' : 'Todos'}
           </Button>
         </div>
@@ -124,19 +129,13 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
             {visible.map((pid) => {
               const on = picked.has(pid)
               const due = owes(pid)
-              const paid = Math.round(model.paid(pid))
-              // aclaración solo si dice algo (si no, una línea y los tildes en fila).
-              // "Ya puso su parte" solo si de verdad pagó algo
+              // aclaración solo si dice algo (si no, una línea y los tildes en fila)
               const hint =
-                model.configured && due === 0
-                  ? paid > 0
-                    ? 'Ya puso su parte'
-                    : 'No le toca poner'
-                  : paid > 0
-                    ? `Ya registró ${money(paid)}`
-                    : mode === 'igual' && model.configured && due !== (same ?? 0)
-                      ? `Le toca ${money(due)}`
-                      : undefined
+                collecting && due === 0
+                  ? 'La app no le sugiere poner'
+                  : mode === 'igual' && collecting && due !== (same ?? 0)
+                    ? `Le toca ${money(due)}`
+                    : undefined
               return (
                 <button
                   key={pid}
@@ -149,11 +148,11 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
                     {on && <Check size={14} strokeWidth={2.6} />}
                   </span>
                   <span className="list-row__main">
-                    <span className="list-row__title">{model.name(pid)}</span>
-                    {hint && <span className="list-row__subtitle">{hint}</span>}
+                    <span className="list-row__title">{view.name(pid)}</span>
+                    {hint && <span className="list-row__subtitle num">{hint}</span>}
                   </span>
                   <span className={`plata-amount num${on ? '' : ' bulk-off'}`}>
-                    {(model.configured && due === 0 && !on) || amountOf(pid) <= 0 ? '—' : money(amountOf(pid))}
+                    {(collecting && due === 0 && !on) || amountOf(pid) <= 0 ? '—' : money(amountOf(pid))}
                   </span>
                 </button>
               )
@@ -163,7 +162,7 @@ export function BulkPaymentSheet({ model, onClose }: { model: PlataModel; onClos
         {hidden.length > 0 && (
           <div className="row spread">
             <span className="t-footnote">
-              {joinNames(hidden.map(model.name))} {hidden.length === 1 ? 'no tiene' : 'no tienen'} que poner.
+              A {joinNames(hidden.map(view.name))} la app no {hidden.length === 1 ? 'le' : 'les'} sugiere poner.
             </span>
             <Button variant="subtle" size="sm" onClick={() => setShowAll(true)}>
               Agregar
